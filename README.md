@@ -1,0 +1,55 @@
+# Sade
+
+**Windows için önizlemeli dijital ayak izi temizleyicisi.** Sade, mevcut Windows
+kullanıcısının yeniden oluşturulabilen tarayıcı önbelleğini ve eski geçici
+dosyalarını inceler. Ağ bağlantısı ve yönetici yetkisi gerektirmez.
+
+Sade, OSINT ve çevrimiçi görünürlüğü inceleyen [Mesa](https://github.com/dRafaleD/Mesa)
+projesinden ayrı geliştirilir.
+
+## Temizleme kapsamı
+
+| Hedef | Kapsam |
+| --- | --- |
+| `browser` | Chrome, Edge ve Brave'in varsayılan konumlarındaki `Default` ve `Profile N` profillerine ait `Cache/Cache_Data` dosyaları |
+| `temp` | Kullanıcının `AppData/Local/Temp` dizininde, en az 7 gündür değişmemiş ve doğrudan dizinin içinde bulunan `.tmp` dosyaları |
+| `all` | Her iki hedef |
+
+Tarayıcı ziyaret geçmişi, çerezler, parolalar, yer işaretleri ve oturum
+verileri bu kapsamın dışındadır. Özel tarayıcı veri konumları taranmaz.
+Çevrimiçi bir profili veya web sitesinde yayımlanmış bir kaydı kaldırmak
+için ilgili hizmetin kendi gizlilik ve hesap ayarlarını kullanın.
+
+## Kullanım
+
+Windows'ta Python 3.10 veya üzeriyle, proje klasöründen çalıştırın.
+
+```powershell
+py -3 .\sade.py browser
+py -3 .\sade.py temp
+py -3 .\sade.py all
+```
+
+Bu komutlar yalnızca dosya listesini ve toplam boyutu gösterir. Önizlemeyi
+inceledikten sonra ilgili tarayıcıları kapatın ve onaylı temizleme için
+`--apply` kullanın.
+
+```powershell
+py -3 .\sade.py browser --apply
+```
+
+Sade dosya listesini yeniden gösterir ve silmeden önce terminalde onay ister.
+Önizlemeden sonra değişen dosyaları, bağlantıları ve erişemediği konumları
+atlar. Önbellek tarayıcı tarafından tekrar oluşturulabilir.
+
+## Test
+
+```powershell
+py -3 -m unittest -v
+```
+
+Testler geçici bir klasörde oluşturulan örnek dosyaları kullanır.
+
+## Lisans
+
+MIT. [Lisans metni](LICENSE).
