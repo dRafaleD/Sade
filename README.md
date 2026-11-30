@@ -47,6 +47,29 @@ English is the default. Pass `--lang en` or `--lang tr`, or set the
 py -3 .\sade.py --lang tr temp
 ```
 
+## Preview formats
+
+```powershell
+py -3 .\sade.py all --summary
+py -3 .\sade.py browser --json
+py -3 .\sade.py all --summary --json
+```
+
+The default preview lists eligible files and totals by browser or temporary files.
+`--summary` hides individual paths. `--json` writes one versioned report to
+standard output, with counts and sizes in bytes. The full JSON includes paths
+relative to the current user's `AppData/Local` folder. Combine both options
+to produce a shareable summary without file names.
+
+Both options are preview-only. Run without them to review the file list
+and confirm `--apply`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Completed, no eligible files, or confirmation declined |
+| `1` | One or more eligible paths could not be inspected or processed |
+| `2` | Invalid options, unsupported platform, or cleanup confirmation unavailable |
+
 ## Development
 
 ```powershell

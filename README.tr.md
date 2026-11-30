@@ -48,6 +48,29 @@ Sade dosya listesini yeniden gösterir ve silmeden önce terminalde onay ister.
 Önizlemeden sonra değişen dosyaları, bağlantıları ve erişemediği konumları
 atlar. Önbellek tarayıcı tarafından tekrar oluşturulabilir.
 
+## Önizleme biçimleri
+
+```powershell
+py -3 .\sade.py --lang tr all --summary
+py -3 .\sade.py --lang tr browser --json
+py -3 .\sade.py --lang tr all --summary --json
+```
+
+Varsayılan önizleme uygun dosyaları listeler, tarayıcı başına ve geçici dosyalar
+için toplamları gösterir. `--summary` tek tek dosya yollarını gizler. `--json`,
+sayıları ve bayt cinsinden boyutları içeren sürümlü bir raporu standart çıktıya
+yazar. Tam JSON raporundaki yollar, kullanıcının `AppData/Local` klasörüne
+göredir. Dosya adları olmadan özet almak için iki seçeneği birlikte kullanın.
+
+Her iki seçenek de önizleme içindir. Listeyi inceleyip `--apply` ile silmeyi
+onaylamak için bu seçenekleri kaldırın.
+
+| Çıkış kodu | Anlamı |
+| --- | --- |
+| `0` | İşlem tamamlandı, uygun dosya bulunamadı veya onay verilmedi |
+| `1` | Bir veya daha fazla konuma erişilemedi ya da dosya işlenemedi |
+| `2` | Geçersiz seçenek, desteklenmeyen sistem veya temizleme onayı alınamadı |
+
 ## Test
 
 ```powershell
