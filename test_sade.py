@@ -82,6 +82,21 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         home.assert_not_called()
 
+    def test_gui_launch_uses_requested_language_without_scanning(self):
+        launch = Mock(return_value=0)
+        with patch.dict("sys.modules", {"desktop": Mock(launch=launch)}), patch("sade.plan_cleanup") as plan:
+            self.assertEqual(main(["--lang", "tr", "--gui"]), 0)
+        self.assertEqual(launch.call_args.args[1], "tr")
+        self.assertEqual(launch.call_args.args[2]["temp"], "Geçici dosyalar")
+        plan.assert_not_called()
+
+    def test_gui_does_not_accept_cleanup_flags(self):
+        launch = Mock()
+        with patch.dict("sys.modules", {"desktop": Mock(launch=launch)}), self.assertRaises(SystemExit) as error:
+            main(["--gui", "temp", "--apply"])
+        self.assertEqual(error.exception.code, 2)
+        launch.assert_not_called()
+
     def test_browser_plan_targets_cache_files_without_other_profile_data(self):
         profile = BROWSER_PATHS['chrome'] / "Default"
         cache = self.create(profile / "Cache/Cache_Data/entry")

@@ -15,6 +15,9 @@ from directory_guard import pinned_directories
 from terminal_home import show_home
 
 TURKISH = {
+    "Open the desktop audit window": "Masaüstü analiz penceresini aç",
+    "--gui cannot be combined with terminal options.": "--gui terminal seçenekleriyle birlikte kullanılamaz.",
+    "The desktop window requires Python with Tkinter.": "Masaüstü penceresi için Tkinter içeren bir Python kurulumu gerekir.",
     "Compare audit totals with an earlier Sade audit JSON file": "Analiz toplamlarını önceki bir Sade JSON raporuyla karşılaştır",
     "--baseline requires the audit target.": "--baseline seçeneği audit hedefini gerektirir.",
     "The baseline must be a valid Sade audit JSON report.": "Önceki rapor geçerli bir Sade audit JSON raporu olmalıdır.",
@@ -323,6 +326,7 @@ def main(argv=None) -> int:
     parser.add_argument("--largest-first", action="store_true", help=tr("List the largest eligible files first"))
     parser.add_argument("--baseline", type=Path, metavar="FILE",
                         help=tr("Compare audit totals with an earlier Sade audit JSON file"))
+    parser.add_argument("--gui", action="store_true", help=tr("Open the desktop audit window"))
     parser.add_argument("--no-color", action="store_true", help=tr("Disable terminal colors"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
@@ -330,6 +334,18 @@ def main(argv=None) -> int:
     args = parser.parse_args(arguments)
     if os.name != "nt":
         parser.error(tr("Sade currently supports Windows only."))
+    if args.gui:
+        if any(option != "--gui" for option in remaining):
+            parser.error(tr("--gui cannot be combined with terminal options."))
+        try:
+            from desktop import launch
+        except ImportError:
+            print(tr("The desktop window requires Python with Tkinter."), file=sys.stderr)
+            return 1
+        return launch(desktop_scan, language.lang,
+                      {key: tr(label) for key, label in GROUPS.items()},
+                      {key: tr(label) for key, label in AGE_LABELS.items()},
+                      DEFAULT_BROWSERS, DEFAULT_TEMP_MIN_AGE_DAYS)
     if args.target is None:
         if any(option != "--no-color" for option in remaining):
             parser.error(tr("Choose a target to use cleanup options."))
