@@ -67,6 +67,22 @@ class PhotoPrivacyTests(unittest.TestCase):
         self.assertEqual(output.read_bytes(), b"keep me")
         self.assertEqual(set(self.root.iterdir()), {source, output})
 
+    def test_photo_copy_rejects_alternate_data_stream_destinations(self):
+        source = self.root / "photo.png"
+        Image.new("RGB", (4, 4)).save(source)
+        for name in ("photo.png:other.png", "NUL.png"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "regular output"):
+                write_clean_copy(source, self.root / name)
+        self.assertEqual(set(self.root.iterdir()), {source})
+
+    def test_corrupt_input_leaves_no_output(self):
+        source = self.root / "invalid.png"
+        output = self.root / "clean.png"
+        source.write_bytes(b"not an image")
+        with self.assertRaisesRegex(ValueError, "Could not read"):
+            write_clean_copy(source, output)
+        self.assertEqual(set(self.root.iterdir()), {source})
+
     def test_cli_inspects_categories_and_creates_a_clean_copy_in_turkish(self):
         source = self.root / "photo.png"
         output = self.root / "public.png"

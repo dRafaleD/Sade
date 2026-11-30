@@ -14,6 +14,7 @@ UNREADABLE = "Could not read the image. Use a valid JPEG or PNG file."
 MULTIFRAME = "Only single-frame JPEG and PNG images are supported."
 TOO_LARGE = "The image exceeds the safe decoding size."
 OUTPUT_FORMAT = "Use an output extension that matches the input image format."
+OUTPUT_PATH = "Choose a regular output filename."
 OUTPUT_EXISTS = "The output already exists. Choose a new filename."
 WRITE_ERROR = "Could not write the clean copy."
 
@@ -75,6 +76,10 @@ def inspect_photo(source: Path) -> tuple[str, int, int, list[str]]:
 def write_clean_copy(source: Path, destination: Path) -> None:
     if os.name != "nt":
         raise ValueError(WRITE_ERROR)
+    check_reserved = getattr(os.path, "isreserved", None)
+    reserved = check_reserved(destination) if check_reserved is not None else destination.is_reserved()
+    if ":" in destination.name or reserved:
+        raise ValueError(OUTPUT_PATH)
     with open_photo(source) as image:
         image_format = image.format
         if destination.suffix.casefold() not in FORMATS[image_format]:

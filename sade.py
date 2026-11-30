@@ -33,6 +33,7 @@ TURKISH = {
     "Only single-frame JPEG and PNG images are supported.": "Tek kareli JPEG ve PNG görselleri desteklenir.",
     "The image exceeds the safe decoding size.": "Görsel güvenli çözümleme boyutunu aşıyor.",
     "Use an output extension that matches the input image format.": "Girdiyle aynı görsel biçimine ait bir çıktı uzantısı kullanın.",
+    "Choose a regular output filename.": "Normal bir çıktı dosyası adı seçin.",
     "The output already exists. Choose a new filename.": "Çıktı zaten var. Yeni bir dosya adı seçin.",
     "Could not write the clean copy.": "Temiz kopya kaydedilemedi.",
     "Open the desktop audit window": "Masaüstü analiz penceresini aç",
