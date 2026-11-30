@@ -117,6 +117,22 @@ kategoriye göre dağılım ise `age_by_group` alanındadır. Analiz dosya adlar
 içeriklerini ve ziyaret edilen adresleri göstermez. Tek tek dosyaları
 önizlemek için `all`, `browser` veya `temp` komutunu kullanın.
 
+### İki yerel analizi karşılaştırma
+
+```powershell
+py -3 .\sade.py --lang tr audit --json > sade-before.json
+py -3 .\sade.py --lang tr audit --baseline .\sade-before.json
+```
+
+Örneğin aynı Windows profilinde ilk komutu temizlemeden önce, ikinci komutu
+temizlemeden sonra çalıştırın. İki çalıştırmada da aynı tarayıcı, yaş ve boyut
+filtrelerini kullanın. Negatif değerler uygun dosya sayısının veya boyutun
+azaldığını gösterir. Bir konuma erişilemezse Sade karşılaştırma sonucu üretmez.
+
+İkinci komuta `--json` eklerseniz farkları `comparison` alanında alırsınız.
+Analiz raporu, en büyük kategoriyi ve toplam uygun boyuttaki yuvarlanmış
+yüzdesini `largest_group` alanında da gösterir.
+
 ## En büyük uygun dosyaları bulma
 
 ```powershell

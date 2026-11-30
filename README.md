@@ -115,6 +115,22 @@ modification timestamp. JSON includes overall age totals under
 Audit output shows counts and sizes without file names, file contents, or
 visited URLs. Use `all`, `browser`, or `temp` to preview individual candidates.
 
+### Compare two local audits
+
+```powershell
+py -3 .\sade.py audit --json > sade-before.json
+py -3 .\sade.py audit --baseline .\sade-before.json
+```
+
+For example, run the first command before cleanup and the second afterward, on
+the same Windows profile. Use the same browser, age, and size filters in both
+runs. Negative deltas mean fewer eligible files or fewer bytes than before.
+If a scan cannot access a location, Sade leaves the comparison unavailable.
+
+Add `--json` to the second command for machine-readable deltas under
+`comparison`. Audit reports also show the largest category and its rounded
+share of eligible bytes under `largest_group`.
+
 ## Find the largest eligible files
 
 ```powershell
