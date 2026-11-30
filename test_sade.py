@@ -268,6 +268,47 @@ class CleanupTests(unittest.TestCase):
         self.assertNotIn("inaccessible_paths", report)
         self.assertNotIn("private.tmp", output.getvalue())
 
+    def test_size_preview_starts_with_largest_file_and_includes_exact_minimum(self):
+        base = Path("AppData/Local/Temp")
+        small = self.create(base / "small.tmp", "x" * 1023)
+        equal = self.create(base / "a-equal.tmp", "x" * 1024)
+        large = self.create(base / "z-large.tmp", "x" * 2048)
+        age = self.now - (7 * DAY_SECONDS) - 60
+        for path in (small, equal, large):
+            os.utime(path, (age, age))
+        with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["temp", "--min-size-kib", "1", "--largest-first", "--json"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["filters"]["min_size_kib"], 1)
+        self.assertEqual(report["sort"], "size_desc")
+        self.assertEqual(report["eligible_bytes"], 3072)
+        self.assertEqual([item["path"] for item in report["files"]], ["Temp/z-large.tmp", "Temp/a-equal.tmp"])
+        self.assertTrue(small.exists() and equal.exists() and large.exists())
+
+    def test_apply_uses_the_same_size_filter_as_preview(self):
+        base = Path("AppData/Local/Temp")
+        small = self.create(base / "small.tmp", "short")
+        eligible = self.create(base / "eligible.tmp", "x" * 1024)
+        age = self.now - (7 * DAY_SECONDS) - 60
+        for path in (small, eligible):
+            os.utime(path, (age, age))
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.sys.stdin", Mock(isatty=lambda: True)),
+            patch("builtins.input", return_value="yes"),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["temp", "--lang", "en", "--min-size-kib", "1", "--apply"]), 0)
+        self.assertNotIn("small.tmp", output.getvalue())
+        self.assertTrue(small.exists())
+        self.assertFalse(eligible.exists())
+
+    def test_invalid_size_filter_does_not_start_scan(self):
+        with patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+            main(["temp", "--min-size-kib", "0"])
+        self.assertEqual(error.exception.code, 2)
+        plan.assert_not_called()
+
     def test_json_cannot_authorize_file_removal(self):
         with patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
             main(["temp", "--json", "--apply"])

@@ -27,6 +27,9 @@ TURKISH = {
     "Exit": "Çıkış",
     "Select a preview": "Bir önizleme seçin",
     "Choose 1-5, ? for help, or 0 to exit.": "1-5 arasında seçim yapın. Yardım için ?, çıkış için 0.",
+    "Only include files at least this large (KiB)": "Yalnızca belirtilen KiB değerine eşit veya daha büyük dosyaları dahil et",
+    "List the largest eligible files first": "En büyük uygun dosyaları önce listele",
+    "--min-size-kib must be at least 1.": "--min-size-kib en az 1 olmalıdır.",
     "Disable terminal colors": "Terminal renklerini kapat",
     "Choose a target to use cleanup options.": "Temizleme seçenekleri için bir hedef seçin.",
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
@@ -213,6 +216,8 @@ def main(argv=None) -> int:
                         help=tr("Include only this browser cache (repeat to select multiple browsers)"))
     parser.add_argument("--min-age-days", type=int, metavar="DAYS",
                         help=tr("Minimum age in days for temporary files (default and minimum: 7)"))
+    parser.add_argument("--min-size-kib", type=int, metavar="KIB", help=tr("Only include files at least this large (KiB)"))
+    parser.add_argument("--largest-first", action="store_true", help=tr("List the largest eligible files first"))
     parser.add_argument("--no-color", action="store_true", help=tr("Disable terminal colors"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
@@ -238,6 +243,8 @@ def main(argv=None) -> int:
             parser.error(tr("--min-age-days requires the temp or all target."))
         if args.min_age_days < DEFAULT_TEMP_MIN_AGE_DAYS:
             parser.error(tr("--min-age-days must be at least 7."))
+    if args.min_size_kib is not None and args.min_size_kib < 1:
+        parser.error(tr("--min-size-kib must be at least 1."))
     if args.apply and (args.summary or args.json):
         parser.error(tr("--summary and --json are preview-only. Omit them to use --apply."))
 
@@ -246,6 +253,11 @@ def main(argv=None) -> int:
     min_age_days = args.min_age_days or DEFAULT_TEMP_MIN_AGE_DAYS
     candidates, failed = plan_cleanup(root, args.target, now=time.time(), browsers=browsers,
                                       min_age_days=min_age_days)
+    if args.min_size_kib is not None:
+        minimum_bytes = args.min_size_kib * 1024
+        candidates = [candidate for candidate in candidates if candidate.size >= minimum_bytes]
+    if args.largest_first:
+        candidates.sort(key=lambda candidate: candidate.size, reverse=True)
     groups = preview_groups(candidates, root)
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary)
@@ -253,6 +265,10 @@ def main(argv=None) -> int:
             "browsers": list(browsers) if args.target != "temp" else [],
             "temp_min_age_days": min_age_days if args.target != "browser" else None,
         }
+        if args.min_size_kib is not None:
+            report["filters"]["min_size_kib"] = args.min_size_kib
+        if args.largest_first:
+            report["sort"] = "size_desc"
         print(json.dumps(report, indent=2))
         return int(bool(failed))
     if not args.summary:
