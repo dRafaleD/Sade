@@ -19,6 +19,9 @@ from sharing_tools import clean_link, expected_digest, sha256_file
 TURKISH = {
     "Sharing tools: sade photo --help, sade link --help, sade hash --help": "Paylaşım araçları: sade photo --help, sade link --help, sade hash --help",
     "Remove known tracking parameters from a link": "Bağlantıdaki bilinen takip parametrelerini kaldır",
+    "Read one link per line from standard input": "Standart girdiden satır başına bir bağlantı oku",
+    "Choose a link argument or --stdin.": "Bir bağlantı argümanı veya --stdin seçin.",
+    "Line {number}: {detail}": "Satır {number}: {detail}",
     "Link to clean": "Temizlenecek bağlantı",
     "Recognized signature. Link left unchanged.": "Tanınan imza bulundu. Bağlantı değiştirilmedi.",
     "Calculate or verify the SHA-256 of a file": "Dosyanın SHA-256 özetini hesapla veya doğrula",
@@ -377,21 +380,41 @@ def run_photo(arguments, tr) -> int:
     return 0
 
 
+def print_clean_link(url, tr, *, line_number=None) -> int:
+    def warn(message):
+        text = tr(message)
+        if line_number is not None:
+            text = tr("Line {number}: {detail}", number=line_number, detail=text)
+        print(text, file=sys.stderr)
+
+    try:
+        link = clean_link(url)
+    except ValueError as exc:
+        warn(str(exc))
+        return 1
+    print(link.url)
+    if link.signed:
+        warn("Recognized signature. Link left unchanged.")
+    return 0
+
+
 def run_sharing_tool(command, arguments, tr) -> int:
     if command == "link":
         parser = argparse.ArgumentParser(prog="sade link",
             description=tr("Remove known tracking parameters from a link"), allow_abbrev=False)
-        parser.add_argument("url", help=tr("Link to clean"))
+        parser.add_argument("url", nargs="?", help=tr("Link to clean"))
+        parser.add_argument("--stdin", action="store_true", help=tr("Read one link per line from standard input"))
         args = parser.parse_args(arguments)
-        try:
-            link = clean_link(args.url)
-        except ValueError as exc:
-            print(tr(str(exc)), file=sys.stderr)
-            return 1
-        print(link.url)
-        if link.signed:
-            print(tr("Recognized signature. Link left unchanged."), file=sys.stderr)
-        return 0
+        if args.stdin == (args.url is not None):
+            parser.error(tr("Choose a link argument or --stdin."))
+        if not args.stdin:
+            return print_clean_link(args.url, tr)
+        status = 0
+        for line_number, line in enumerate(sys.stdin, start=1):
+            url = line.strip()
+            if url:
+                status |= print_clean_link(url, tr, line_number=line_number)
+        return status
 
     parser = argparse.ArgumentParser(prog="sade hash",
         description=tr("Calculate or verify the SHA-256 of a file"), allow_abbrev=False)

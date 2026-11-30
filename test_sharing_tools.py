@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from sade import main
 from sharing_tools import CleanLink, clean_link, expected_digest, sha256_file
@@ -59,3 +60,23 @@ class SharingCliTests(unittest.TestCase):
                 self.assertEqual(main(["hash", str(path), "--expect", "0" * 64]), 1)
             self.assertEqual(output.getvalue().strip(), sha256_file(path))
             self.assertIn("SHA-256 does not match", error.getvalue())
+
+    def test_stdin_batch_keeps_processing_without_echoing_invalid_input(self):
+        lines = io.StringIO(
+            "https://example.org/?utm_source=x\n"
+            "private invalid text\n"
+            "\n"
+            "https://example.org/?sig=test&utm_medium=x\n"
+        )
+        with (
+            patch("sade.sys.stdin", lines),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as error,
+        ):
+            self.assertEqual(main(["link", "--stdin", "--lang", "tr"]), 1)
+        self.assertEqual(output.getvalue().splitlines(), [
+            "https://example.org/", "https://example.org/?sig=test&utm_medium=x",
+        ])
+        self.assertIn("Satır 2:", error.getvalue())
+        self.assertIn("Satır 4:", error.getvalue())
+        self.assertNotIn("private invalid text", error.getvalue())
