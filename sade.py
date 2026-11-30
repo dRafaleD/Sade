@@ -14,6 +14,18 @@ from directory_guard import pinned_directories
 from terminal_home import show_home
 
 TURKISH = {
+    "Location to preview, or audit for a local footprint analysis": "Önizlenecek konum veya yerel ayak izi analizi için audit",
+    "Local footprint analysis": "Yerel dijital ayak izi analizi",
+    "Local footprint analysis (eligible files)": "Yerel dijital ayak izi analizi (temizliğe uygun dosyalar)",
+    "Modified age": "Son değiştirilme yaşı",
+    "Less than 7 days": "7 günden yeni",
+    "7 to 29 days": "7-29 gün",
+    "30 to 89 days": "30-89 gün",
+    "90 days or more": "90 gün ve üzeri",
+    "Future timestamp": "İleri tarihli zaman damgası",
+    "--apply and --largest-first require a cleanup target.": "--apply ve --largest-first bir temizleme hedefi gerektirir.",
+    "--browser requires the browser, all, or audit target.": "--browser seçeneği browser, all veya audit hedefini gerektirir.",
+    "--min-age-days requires the temp, all, or audit target.": "--min-age-days seçeneği temp, all veya audit hedefini gerektirir.",
     "Local privacy cleanup": "Yerel gizlilik temizliği",
     "System": "Sistem",
     "Mode": "Mod",
@@ -35,10 +47,7 @@ TURKISH = {
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
     "Include only this browser cache (repeat to select multiple browsers)": "Yalnızca bu tarayıcının önbelleğini seç (birden fazlası için tekrarla)",
     "Minimum age in days for temporary files (default and minimum: 7)": "Geçici dosyaların gün cinsinden minimum yaşı (varsayılan ve alt sınır: 7)",
-    "--min-age-days requires the temp or all target.": "--min-age-days seçeneği temp veya all hedefini gerektirir.",
     "--min-age-days must be at least 7.": "--min-age-days en az 7 olmalıdır.",
-    "--browser requires the browser or all target.": "--browser seçeneği browser veya all hedefini gerektirir.",
-    "Which locations to preview": "Önizlenecek konumlar",
     "Show counts and sizes without individual paths (preview only)": "Dosya yolları yerine sayı ve boyut özeti göster (yalnızca önizleme)",
     "Write the preview as JSON to standard output": "Önizlemeyi standart çıktıya JSON olarak yaz",
     "--summary and --json are preview-only. Omit them to use --apply.": "--summary ve --json yalnızca önizleme içindir. --apply için bu seçenekleri kaldırın.",
@@ -181,6 +190,34 @@ def preview_groups(candidates: list[Candidate], root: Path) -> dict[str, dict[st
     return groups
 
 
+AGE_LABELS = {
+    "future": "Future timestamp",
+    "under_7_days": "Less than 7 days",
+    "days_7_29": "7 to 29 days",
+    "days_30_89": "30 to 89 days",
+    "days_90_plus": "90 days or more",
+}
+
+
+def analyze_ages(candidates: list[Candidate], *, now: float) -> dict[str, dict[str, int]]:
+    now_ns = int(now * 1_000_000_000)
+    day_ns = DAY_SECONDS * 1_000_000_000
+    limits = (0, 7 * day_ns, 30 * day_ns, 90 * day_ns)
+    bins = {label: {"count": 0, "bytes": 0} for label in AGE_LABELS}
+    for candidate in candidates:
+        age_ns = now_ns - candidate.modified_ns
+        index = sum(age_ns >= limit for limit in limits)
+        values = bins[tuple(AGE_LABELS)[index]]
+        values["count"] += 1
+        values["bytes"] += candidate.size
+    return bins
+
+
+def print_tally(tr, group, count, size):
+    line = "{group}: {count:,} file ({size:,} bytes)" if count == 1 else "{group}: {count:,} files ({size:,} bytes)"
+    print(tr(line, group=group, count=count, size=size))
+
+
 def preview_report(target, root, candidates, failed, groups, *, summary):
     report = {
         "schema_version": 1,
@@ -210,7 +247,7 @@ def main(argv=None) -> int:
         return template.format(**values) if values else template
 
     parser = argparse.ArgumentParser(prog="sade", description=tr(__doc__), allow_abbrev=False)
-    parser.add_argument("target", nargs="?", choices=("browser", "temp", "all"), help=tr("Which locations to preview"))
+    parser.add_argument("target", nargs="?", choices=("browser", "temp", "all", "audit"), help=tr("Location to preview, or audit for a local footprint analysis"))
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--browser", action="append", choices=tuple(BROWSER_PATHS),
                         help=tr("Include only this browser cache (repeat to select multiple browsers)"))
@@ -237,30 +274,35 @@ def main(argv=None) -> int:
 
         return show_home(tr, run_preview, no_color=args.no_color)
     if args.browser and args.target == "temp":
-        parser.error(tr("--browser requires the browser or all target."))
+        parser.error(tr("--browser requires the browser, all, or audit target."))
     if args.min_age_days is not None:
         if args.target == "browser":
-            parser.error(tr("--min-age-days requires the temp or all target."))
+            parser.error(tr("--min-age-days requires the temp, all, or audit target."))
         if args.min_age_days < DEFAULT_TEMP_MIN_AGE_DAYS:
             parser.error(tr("--min-age-days must be at least 7."))
     if args.min_size_kib is not None and args.min_size_kib < 1:
         parser.error(tr("--min-size-kib must be at least 1."))
+    audit = args.target == "audit"
+    if audit and (args.apply or args.largest_first):
+        parser.error(tr("--apply and --largest-first require a cleanup target."))
     if args.apply and (args.summary or args.json):
         parser.error(tr("--summary and --json are preview-only. Omit them to use --apply."))
 
     root = Path.home() / "AppData" / "Local"
     browsers = tuple(dict.fromkeys(args.browser)) if args.browser else DEFAULT_BROWSERS
     min_age_days = args.min_age_days or DEFAULT_TEMP_MIN_AGE_DAYS
-    candidates, failed = plan_cleanup(root, args.target, now=time.time(), browsers=browsers,
-                                      min_age_days=min_age_days)
+    now = time.time()
+    candidates, failed = plan_cleanup(root, "all" if audit else args.target, now=now,
+                                      browsers=browsers, min_age_days=min_age_days)
     if args.min_size_kib is not None:
         minimum_bytes = args.min_size_kib * 1024
         candidates = [candidate for candidate in candidates if candidate.size >= minimum_bytes]
     if args.largest_first:
         candidates.sort(key=lambda candidate: candidate.size, reverse=True)
     groups = preview_groups(candidates, root)
+    ages = analyze_ages(candidates, now=now) if audit else None
     if args.json:
-        report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary)
+        report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary or audit)
         report["filters"] = {
             "browsers": list(browsers) if args.target != "temp" else [],
             "temp_min_age_days": min_age_days if args.target != "browser" else None,
@@ -269,9 +311,13 @@ def main(argv=None) -> int:
             report["filters"]["min_size_kib"] = args.min_size_kib
         if args.largest_first:
             report["sort"] = "size_desc"
+        if ages is not None:
+            report["age_by_last_modified"] = ages
         print(json.dumps(report, indent=2))
         return int(bool(failed))
-    if not args.summary:
+    if audit:
+        print(tr("Local footprint analysis (eligible files)"))
+    if not (args.summary or audit):
         for candidate in candidates:
             print(f"  {display_path(candidate.path, root)}  ({candidate.size:,} {tr('bytes')})")
         for path in failed:
@@ -279,8 +325,13 @@ def main(argv=None) -> int:
     elif failed:
         print(tr("{count:,} inaccessible paths.", count=len(failed)), file=sys.stderr)
     for group, values in groups.items():
-        label = "{group}: {count:,} file ({size:,} bytes)" if values["count"] == 1 else "{group}: {count:,} files ({size:,} bytes)"
-        print(tr(label, group=tr(GROUPS[group]), count=values["count"], size=values["bytes"]))
+        print_tally(tr, tr(GROUPS[group]), values["count"], values["bytes"])
+    if ages is not None and candidates:
+        print()
+        print(tr("Modified age"))
+        for key, values in ages.items():
+            if values["count"]:
+                print_tally(tr, tr(AGE_LABELS[key]), values["count"], values["bytes"])
     total_label = "{count:,} eligible file ({size:,} bytes)." if len(candidates) == 1 else "{count:,} eligible files ({size:,} bytes)."
     print(tr(total_label, count=len(candidates), size=sum(values["bytes"] for values in groups.values())))
     if not args.apply or not candidates:

@@ -315,6 +315,66 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         plan.assert_not_called()
 
+    def test_audit_reports_age_boundary_totals_without_file_names_or_contents(self):
+        base = Path("AppData/Local")
+        cache = base / BROWSER_PATHS["chrome"] / "Default/Cache/Cache_Data"
+        now = int(self.now)
+        fixtures = [
+            (self.create(cache / "secret-future", "xx"), -1),
+            (self.create(cache / "secret-recent", "xxx"), 6),
+            (self.create(base / "Temp/secret-week.tmp", "xxxx"), 7),
+            (self.create(base / "Temp/secret-month.tmp", "xxxxx"), 30),
+            (self.create(base / "Temp/secret-old.tmp", "xxxxxx"), 90),
+            (self.create(base / "Temp/secret-too-new.tmp", "ignored"), 6),
+        ]
+        for path, days in fixtures:
+            timestamp_ns = (now - days * DAY_SECONDS) * 1_000_000_000
+            os.utime(path, ns=(timestamp_ns, timestamp_ns))
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.time.time", return_value=now),
+            patch("builtins.input") as prompt,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["audit", "--lang", "tr", "--json"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["target"], "audit")
+        self.assertEqual(report["eligible_count"], 5)
+        self.assertEqual(report["eligible_bytes"], 20)
+        self.assertEqual(report["age_by_last_modified"], {
+            "future": {"count": 1, "bytes": 2},
+            "under_7_days": {"count": 1, "bytes": 3},
+            "days_7_29": {"count": 1, "bytes": 4},
+            "days_30_89": {"count": 1, "bytes": 5},
+            "days_90_plus": {"count": 1, "bytes": 6},
+        })
+        self.assertNotIn("files", report)
+        self.assertNotIn("inaccessible_paths", report)
+        self.assertNotIn("secret-", output.getvalue())
+        self.assertTrue(all(path.exists() for path, _ in fixtures))
+        prompt.assert_not_called()
+
+    def test_audit_text_localizes_and_hides_inaccessible_paths(self):
+        root = self.root / "AppData" / "Local"
+        blocked = root / "Temp" / "secret.tmp"
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.plan_cleanup", return_value=([], [blocked])),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.assertEqual(main(["audit", "--lang", "tr"]), 1)
+        self.assertIn("Yerel dijital ayak izi analizi", output.getvalue())
+        self.assertIn("1 konuma erişilemedi", errors.getvalue())
+        self.assertNotIn("secret.tmp", output.getvalue() + errors.getvalue())
+
+    def test_audit_rejects_apply_and_file_ordering_before_scanning(self):
+        for option in ("--apply", "--largest-first"):
+            with self.subTest(option=option), patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+                main(["audit", option])
+            self.assertEqual(error.exception.code, 2)
+            plan.assert_not_called()
+
     def test_confirmation_is_required_before_deleting_previewed_files(self):
         target = self.create("AppData/Local/Temp/sample.tmp")
         age = self.now - (7 * DAY_SECONDS) - 60
