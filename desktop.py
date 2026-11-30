@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from audit_baseline import FILTER_MISMATCH, INCOMPLETE_REPORT, INVALID_REPORT, READ_ERROR
 from audit_baseline import compare_baseline, read_baseline
+from sharing_desktop import SharingWindow
 
 
 BACKGROUND = "#0c100f"
@@ -22,6 +23,7 @@ DANGER = "#ffad9f"
 
 TURKISH = {
     "Photo privacy": "Fotoğraf gizliliği",
+    "Sharing tools": "Paylaşım araçları",
     "Select a photo": "Fotoğraf seçin",
     "JPEG and PNG photos": "JPEG ve PNG fotoğrafları",
     "Create a separate clean copy?": "Ayrı bir temiz kopya oluşturulsun mu?",
@@ -67,6 +69,7 @@ class AuditWindow:
     def __init__(self, root, scan, language, groups, age_labels, defaults, min_age, *, translate=None):
         self.root = root
         self.scan = scan
+        self.language = language
         self.translations = TURKISH if language == "tr" else {}
         self.translate = translate
         self.group_labels = groups
@@ -88,6 +91,7 @@ class AuditWindow:
         ttk.Label(header, text="SADE", style="Brand.TLabel").pack(side="left")
         ttk.Label(header, text=self.tr("Local footprint"), style="Muted.TLabel").pack(side="left", padx=14)
         ttk.Button(header, text=self.tr("Photo privacy"), command=self.photo_privacy).pack(side="right")
+        ttk.Button(header, text=self.tr("Sharing tools"), command=self.open_sharing).pack(side="right", padx=8)
 
         filters = ttk.Frame(body, style="Panel.TFrame", padding=12)
         filters.pack(fill="x", pady=(0, 12))
@@ -241,6 +245,9 @@ class AuditWindow:
         self.compare.state(["!disabled"])
         self.show_status("{count:,} eligible files · {size:,} bytes · {failed:,} inaccessible locations",
                          count=count, size=self.report["eligible_bytes"], failed=self.report["inaccessible_count"])
+
+    def open_sharing(self):
+        SharingWindow(self.root, self.language, self.tr)
 
     def photo_privacy(self):
         title = self.tr("Photo privacy")
