@@ -1,8 +1,10 @@
+import io
 import os
 import stat
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -70,6 +72,21 @@ class CleanupTests(unittest.TestCase):
         os.utime(target, (age, age))
         candidates, _ = plan_cleanup(self.root, "temp", now=self.now)
         self.assertTrue(remove_candidate(candidates[0]))
+        self.assertFalse(target.exists())
+
+    def test_turkish_preview_and_confirmation(self):
+        target = self.create("AppData/Local/Temp/sample.tmp")
+        age = self.now - WEEK_SECONDS - 60
+        os.utime(target, (age, age))
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.sys.stdin", Mock(isatty=lambda: True)),
+            patch("builtins.input", return_value="evet") as confirm,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["temp", "--lang", "tr", "--apply"]), 0)
+        self.assertIn("1 uygun dosya", output.getvalue())
+        self.assertIn("[e/H]", confirm.call_args.args[0])
         self.assertFalse(target.exists())
 
     def test_confirmation_is_required_before_deleting_previewed_files(self):
