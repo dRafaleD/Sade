@@ -63,6 +63,35 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         plan.assert_not_called()
 
+    def test_firefox_opt_in_only_previews_recognizable_disk_cache_entries(self):
+        base = Path("AppData/Local")
+        profile = base / BROWSER_PATHS["firefox"] / "acbd1234.default-release"
+        entry = self.create(profile / "cache2/entries" / ("A1" * 20), "disk cache")
+        others = [
+            self.create(profile / "cache2/index"),
+            self.create(profile / "cache2/entries/notes.txt"),
+            self.create(profile / "cache2/entries/nested" / ("B2" * 20)),
+            self.create(profile / "places.sqlite"),
+            self.create(profile / "cookies.sqlite"),
+            self.create("AppData/Roaming/Mozilla/Firefox/Profiles/example/cache2/entries/" + "C3" * 20),
+        ]
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            redirect_stdout(io.StringIO()) as default_output,
+        ):
+            self.assertEqual(main(["all", "--json"]), 0)
+        self.assertEqual(json.loads(default_output.getvalue())["eligible_count"], 0)
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            redirect_stdout(io.StringIO()) as selected_output,
+        ):
+            self.assertEqual(main(["browser", "--browser", "firefox", "--json"]), 0)
+        report = json.loads(selected_output.getvalue())
+        relative = entry.relative_to(self.root / base).as_posix()
+        self.assertEqual(report["files"], [{"path": relative, "bytes": 10}])
+        self.assertEqual(report["groups"], {"firefox": {"count": 1, "bytes": 10}})
+        self.assertTrue(entry.exists() and all(path.exists() for path in others))
+
     def test_temp_requires_old_top_level_regular_tmp(self):
         old = self.create("Temp/old.tmp")
         self.create("Temp/new.tmp")

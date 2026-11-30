@@ -44,11 +44,15 @@ BROWSER_PATHS = {
     "edge": Path("Microsoft/Edge/User Data"),
     "brave": Path("BraveSoftware/Brave-Browser/User Data"),
 }
-GROUPS = {"chrome": "Chrome", "edge": "Edge", "brave": "Brave", "temp": "Temporary files"}
+DEFAULT_BROWSERS = tuple(BROWSER_PATHS)
+BROWSER_PATHS["firefox"] = Path("Mozilla/Firefox/Profiles")
+GROUPS = {"chrome": "Chrome", "edge": "Edge", "brave": "Brave", "firefox": "Firefox", "temp": "Temporary files"}
 GROUP_BY_ROOT = {path.parts[0].casefold(): browser for browser, path in BROWSER_PATHS.items()}
 GROUP_BY_ROOT["temp"] = "temp"
 
-PROFILE = re.compile(r"Default|Profile [0-9]+")
+CHROMIUM_PROFILE = re.compile(r"Default|Profile [0-9]+")
+FIREFOX_PROFILE = re.compile(r"[a-zA-Z0-9]{8}\..+")
+FIREFOX_ENTRY = re.compile(r"[0-9A-F]{40}", re.IGNORECASE)
 WEEK_SECONDS = 7 * 24 * 60 * 60
 
 
@@ -80,8 +84,9 @@ def plan_cleanup(
     failed = []
     locations = []
     if target in {"browser", "all"}:
+        selected = DEFAULT_BROWSERS if browsers is None else browsers
         for name, browser_path in BROWSER_PATHS.items():
-            if browsers is not None and name not in browsers:
+            if name not in selected:
                 continue
             root = local_data / browser_path
             try:
@@ -92,18 +97,22 @@ def plan_cleanup(
             except OSError:
                 failed.append(root)
                 continue
+            profile_pattern = FIREFOX_PROFILE if name == "firefox" else CHROMIUM_PROFILE
+            cache = Path("cache2/entries") if name == "firefox" else Path("Cache/Cache_Data")
             locations.extend(
-                (profile / "Cache" / "Cache_Data", False)
-                for profile in profiles if PROFILE.fullmatch(profile.name)
+                (profile / cache, name) for profile in profiles if profile_pattern.fullmatch(profile.name)
             )
     if target in {"temp", "all"}:
-        locations.append((local_data / "Temp", True))
+        locations.append((local_data / "Temp", "temp"))
 
-    for directory, temp_only in locations:
+    for directory, group in locations:
+        temp_only = group == "temp"
         try:
             with pinned_directories(directory):
                 for item in sorted(directory.iterdir(), key=lambda path: path.name.casefold()):
                     if temp_only and item.suffix.casefold() != ".tmp":
+                        continue
+                    if group == "firefox" and not FIREFOX_ENTRY.fullmatch(item.name):
                         continue
                     try:
                         candidate = inspect_file(item)
