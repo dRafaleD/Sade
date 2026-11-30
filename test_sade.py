@@ -9,7 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from sade import BROWSER_PATHS, WEEK_SECONDS, inspect_file, main, plan_cleanup, remove_candidate
+from sade import BROWSER_PATHS, DAY_SECONDS, inspect_file, main, plan_cleanup, remove_candidate
 
 
 @unittest.skipUnless(os.name == "nt", "Windows file cleanup")
@@ -97,7 +97,7 @@ class CleanupTests(unittest.TestCase):
         self.create("Temp/new.tmp")
         self.create("Temp/sub/old.tmp")
         self.create("Temp/old.txt")
-        age = self.now - WEEK_SECONDS - 60
+        age = self.now - (7 * DAY_SECONDS) - 60
         for path in (old, self.root / "Temp/sub/old.tmp", self.root / "Temp/old.txt"):
             os.utime(path, (age, age))
 
@@ -105,6 +105,34 @@ class CleanupTests(unittest.TestCase):
 
         self.assertFalse(errors)
         self.assertEqual([item.path for item in candidates], [old])
+
+    def test_minimum_age_leaves_newer_temp_files_and_does_not_filter_browser_cache(self):
+        base = Path("AppData/Local")
+        old = self.create(base / "Temp/old.tmp")
+        recent = self.create(base / "Temp/recent.tmp")
+        cache = self.create(base / BROWSER_PATHS["chrome"] / "Default/Cache/Cache_Data/entry")
+        now = int(self.now)
+        for path, days in ((old, 30), (recent, 10)):
+            timestamp_ns = (now - days * DAY_SECONDS) * 1_000_000_000
+            os.utime(path, ns=(timestamp_ns, timestamp_ns))
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.time.time", return_value=now),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["all", "--browser", "chrome", "--min-age-days", "30", "--json"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["eligible_count"], 2)
+        self.assertEqual(report["filters"], {"browsers": ["chrome"], "temp_min_age_days": 30})
+        self.assertIn("Temp/old.tmp", [item["path"] for item in report["files"]])
+        self.assertTrue(cache.exists() and recent.exists() and old.exists())
+
+    def test_invalid_minimum_age_is_rejected_before_planning(self):
+        for args in (["temp", "--min-age-days", "6"], ["browser", "--min-age-days", "30"]):
+            with self.subTest(args=args), patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+                main(args)
+            self.assertEqual(error.exception.code, 2)
+            plan.assert_not_called()
 
     def test_reparse_points_and_shared_files_are_not_candidates(self):
         target = self.root / "example"
@@ -115,7 +143,7 @@ class CleanupTests(unittest.TestCase):
 
     def test_changed_file_is_kept_and_matching_candidate_can_be_removed(self):
         target = self.create("Temp/cache.tmp")
-        age = self.now - WEEK_SECONDS - 60
+        age = self.now - (7 * DAY_SECONDS) - 60
         os.utime(target, (age, age))
         candidates, _ = plan_cleanup(self.root, "temp", now=self.now)
         target.write_text("changed", encoding="utf-8")
@@ -129,7 +157,7 @@ class CleanupTests(unittest.TestCase):
 
     def test_turkish_preview_and_confirmation(self):
         target = self.create("AppData/Local/Temp/sample.tmp")
-        age = self.now - WEEK_SECONDS - 60
+        age = self.now - (7 * DAY_SECONDS) - 60
         os.utime(target, (age, age))
         with (
             patch("sade.Path.home", return_value=self.root),
@@ -146,7 +174,7 @@ class CleanupTests(unittest.TestCase):
         base = Path("AppData/Local")
         cache = self.create(base / BROWSER_PATHS['chrome'] / "Default/Cache/Cache_Data/hidden-cache", "abc")
         old = self.create(base / "Temp/hidden-temp.tmp", "12345")
-        age = self.now - WEEK_SECONDS - 60
+        age = self.now - (7 * DAY_SECONDS) - 60
         os.utime(old, (age, age))
         with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["all", "--lang", "en", "--summary"]), 0)
@@ -165,7 +193,7 @@ class CleanupTests(unittest.TestCase):
 
     def test_json_preview_uses_local_relative_paths_and_stable_keys(self):
         target = self.create("AppData/Local/Temp/örnek.tmp", "data")
-        age = self.now - WEEK_SECONDS - 60
+        age = self.now - (7 * DAY_SECONDS) - 60
         os.utime(target, (age, age))
         with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["temp", "--lang", "tr", "--json"]), 0)
@@ -201,7 +229,7 @@ class CleanupTests(unittest.TestCase):
 
     def test_confirmation_is_required_before_deleting_previewed_files(self):
         target = self.create("AppData/Local/Temp/sample.tmp")
-        age = self.now - WEEK_SECONDS - 60
+        age = self.now - (7 * DAY_SECONDS) - 60
         os.utime(target, (age, age))
         with patch("sade.Path.home", return_value=self.root):
             self.assertEqual(main(["temp"]), 0)

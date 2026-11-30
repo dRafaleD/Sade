@@ -15,6 +15,9 @@ from directory_guard import pinned_directories
 TURKISH = {
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
     "Include only this browser cache (repeat to select multiple browsers)": "Yalnızca bu tarayıcının önbelleğini seç (birden fazlası için tekrarla)",
+    "Minimum age in days for temporary files (default and minimum: 7)": "Geçici dosyaların gün cinsinden minimum yaşı (varsayılan ve alt sınır: 7)",
+    "--min-age-days requires the temp or all target.": "--min-age-days seçeneği temp veya all hedefini gerektirir.",
+    "--min-age-days must be at least 7.": "--min-age-days en az 7 olmalıdır.",
     "--browser requires the browser or all target.": "--browser seçeneği browser veya all hedefini gerektirir.",
     "Which locations to preview": "Önizlenecek konumlar",
     "Show counts and sizes without individual paths (preview only)": "Dosya yolları yerine sayı ve boyut özeti göster (yalnızca önizleme)",
@@ -53,7 +56,8 @@ GROUP_BY_ROOT["temp"] = "temp"
 CHROMIUM_PROFILE = re.compile(r"Default|Profile [0-9]+")
 FIREFOX_PROFILE = re.compile(r"[a-zA-Z0-9]{8}\..+")
 FIREFOX_ENTRY = re.compile(r"[0-9A-F]{40}", re.IGNORECASE)
-WEEK_SECONDS = 7 * 24 * 60 * 60
+DEFAULT_TEMP_MIN_AGE_DAYS = 7
+DAY_SECONDS = 24 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -78,7 +82,12 @@ def inspect_file(path: Path) -> Candidate | None:
 
 
 def plan_cleanup(
-    local_data: Path, target: str, *, now: float, browsers: tuple[str, ...] | None = None,
+    local_data: Path,
+    target: str,
+    *,
+    now: float,
+    browsers: tuple[str, ...] | None = None,
+    min_age_days: int = DEFAULT_TEMP_MIN_AGE_DAYS,
 ) -> tuple[list[Candidate], list[Path]]:
     candidates = []
     failed = []
@@ -105,6 +114,7 @@ def plan_cleanup(
     if target in {"temp", "all"}:
         locations.append((local_data / "Temp", "temp"))
 
+    oldest_eligible_time_ns = int(now * 1_000_000_000) - min_age_days * DAY_SECONDS * 1_000_000_000
     for directory, group in locations:
         temp_only = group == "temp"
         try:
@@ -121,7 +131,7 @@ def plan_cleanup(
                     except OSError:
                         failed.append(item)
                         continue
-                    if candidate and (not temp_only or candidate.modified_ns / 1e9 <= now - WEEK_SECONDS):
+                    if candidate and (not temp_only or candidate.modified_ns <= oldest_eligible_time_ns):
                         candidates.append(candidate)
         except FileNotFoundError:
             continue
@@ -185,23 +195,36 @@ def main(argv=None) -> int:
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--browser", action="append", choices=tuple(BROWSER_PATHS),
                         help=tr("Include only this browser cache (repeat to select multiple browsers)"))
+    parser.add_argument("--min-age-days", type=int, metavar="DAYS",
+                        help=tr("Minimum age in days for temporary files (default and minimum: 7)"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
     parser.add_argument("--json", action="store_true", help=tr("Write the preview as JSON to standard output"))
     args = parser.parse_args(arguments)
     if args.browser and args.target == "temp":
         parser.error(tr("--browser requires the browser or all target."))
+    if args.min_age_days is not None:
+        if args.target == "browser":
+            parser.error(tr("--min-age-days requires the temp or all target."))
+        if args.min_age_days < DEFAULT_TEMP_MIN_AGE_DAYS:
+            parser.error(tr("--min-age-days must be at least 7."))
     if args.apply and (args.summary or args.json):
         parser.error(tr("--summary and --json are preview-only. Omit them to use --apply."))
     if os.name != "nt":
         parser.error(tr("Sade currently supports Windows only."))
 
     root = Path.home() / "AppData" / "Local"
-    browsers = tuple(args.browser) if args.browser else None
-    candidates, failed = plan_cleanup(root, args.target, now=time.time(), browsers=browsers)
+    browsers = tuple(dict.fromkeys(args.browser)) if args.browser else DEFAULT_BROWSERS
+    min_age_days = args.min_age_days or DEFAULT_TEMP_MIN_AGE_DAYS
+    candidates, failed = plan_cleanup(root, args.target, now=time.time(), browsers=browsers,
+                                      min_age_days=min_age_days)
     groups = preview_groups(candidates, root)
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary)
+        report["filters"] = {
+            "browsers": list(browsers) if args.target != "temp" else [],
+            "temp_min_age_days": min_age_days if args.target != "browser" else None,
+        }
         print(json.dumps(report, indent=2))
         return int(bool(failed))
     if not args.summary:
