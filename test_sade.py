@@ -9,7 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from sade import BROWSER_PATHS, DAY_SECONDS, inspect_file, largest_group, main, plan_cleanup, remove_candidate
+from sade import BROWSER_PATHS, DAY_SECONDS, desktop_scan, inspect_file, largest_group, main, plan_cleanup, remove_candidate
 
 from terminal_home import FILE_MARK, render_home, show_home
 
@@ -380,6 +380,23 @@ class CleanupTests(unittest.TestCase):
         self.assertIn("Yerel dijital ayak izi analizi", output.getvalue())
         self.assertIn("1 konuma erişilemedi", errors.getvalue())
         self.assertNotIn("secret.tmp", output.getvalue() + errors.getvalue())
+
+    def test_desktop_scan_reuses_audit_json_without_exporting_preview_paths(self):
+        base = Path("AppData/Local")
+        self.create(base / BROWSER_PATHS["chrome"] / "Default/Cache/Cache_Data/cache-file", "x" * 2048)
+        self.create(base / BROWSER_PATHS["chrome"] / "Default/Cache/Cache_Data/small-file", "small")
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.time.time", return_value=self.now),
+        ):
+            report, rows = desktop_scan(("chrome",), 7, 1)
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["audit", "--browser", "chrome", "--min-size-kib", "1", "--json"]), 0)
+        self.assertEqual(report, json.loads(output.getvalue()))
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0][0].endswith("/cache-file"))
+        self.assertEqual(rows[0][1], 2048)
+        self.assertNotIn("cache-file", json.dumps(report))
 
     def test_audit_rejects_apply_and_file_ordering_before_scanning(self):
         for option in ("--apply", "--largest-first"):

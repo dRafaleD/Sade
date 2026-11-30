@@ -269,6 +269,39 @@ def preview_report(target, root, candidates, failed, groups, *, summary):
     return report
 
 
+def audit_fields(candidates, root, groups, now):
+    ages, ages_by_group = analyze_ages(candidates, root, now=now)
+    total_bytes = sum(values["bytes"] for values in groups.values())
+    return {
+        "age_by_last_modified": ages,
+        "age_by_group": ages_by_group,
+        "largest_group": largest_group(groups, total_bytes),
+    }
+
+
+def select_by_size(candidates, min_size_kib):
+    if min_size_kib is None:
+        return candidates
+    minimum_bytes = min_size_kib * 1024
+    return [candidate for candidate in candidates if candidate.size >= minimum_bytes]
+
+
+def desktop_scan(browsers, min_age_days, min_size_kib):
+    root = Path.home() / "AppData" / "Local"
+    now = time.time()
+    candidates, failed = plan_cleanup(root, "all", now=now, browsers=browsers, min_age_days=min_age_days)
+    candidates = select_by_size(candidates, min_size_kib)
+    groups = preview_groups(candidates, root)
+    report = preview_report("audit", root, candidates, failed, groups, summary=True)
+    report.update(audit_fields(candidates, root, groups, now))
+    report["filters"] = {"browsers": list(browsers), "temp_min_age_days": min_age_days}
+    if min_size_kib is not None:
+        report["filters"]["min_size_kib"] = min_size_kib
+    largest = sorted(candidates, key=lambda item: -item.size)[:250]
+    files = [(item.path.relative_to(root).as_posix(), item.size) for item in largest]
+    return report, files
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     language_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -343,25 +376,20 @@ def main(argv=None) -> int:
     now = time.time()
     candidates, failed = plan_cleanup(root, "all" if audit else args.target, now=now,
                                       browsers=browsers, min_age_days=min_age_days)
-    if args.min_size_kib is not None:
-        minimum_bytes = args.min_size_kib * 1024
-        candidates = [candidate for candidate in candidates if candidate.size >= minimum_bytes]
+    candidates = select_by_size(candidates, args.min_size_kib)
     if args.largest_first:
         candidates.sort(key=lambda candidate: candidate.size, reverse=True)
     groups = preview_groups(candidates, root)
     total_bytes = sum(values["bytes"] for values in groups.values())
-    largest = largest_group(groups, total_bytes) if audit else None
+    fields = audit_fields(candidates, root, groups, now) if audit else {}
+    largest = fields.get("largest_group")
     comparison = compare_baseline(baseline, groups, incomplete=bool(failed)) if baseline is not None else None
-    ages, ages_by_group = analyze_ages(candidates, root, now=now) if audit else ({}, {})
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary or audit)
         report["filters"] = filters
         if args.largest_first:
             report["sort"] = "size_desc"
-        if audit:
-            report["age_by_last_modified"] = ages
-            report["age_by_group"] = ages_by_group
-            report["largest_group"] = largest
+        report.update(fields)
         if comparison is not None:
             report["comparison"] = comparison
         print(json.dumps(report, indent=2))
@@ -383,7 +411,7 @@ def main(argv=None) -> int:
     if audit and candidates:
         print()
         print(tr("Modified age"))
-        for key, values in ages.items():
+        for key, values in fields["age_by_last_modified"].items():
             if values["count"]:
                 print_tally(tr, tr(AGE_LABELS[key]), values["count"], values["bytes"])
     if largest is not None:
