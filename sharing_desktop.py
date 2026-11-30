@@ -24,6 +24,7 @@ TURKISH = {
     "Calculating SHA-256...": "SHA-256 hesaplanıyor...",
     "SHA-256 calculated.": "SHA-256 hesaplandı.",
     "Copied.": "Kopyalandı.",
+    "Clipboard unavailable.": "Panoya erişilemedi.",
 }
 
 
@@ -54,7 +55,8 @@ class SharingWindow:
                      lambda: self.copy(self.cleaned_link, self.link_status))
         self.link_status.pack(anchor="w", pady=(10, 0))
 
-        ttk.Button(hash_page, text=self.tr("Choose a file"), command=self.choose_file).pack(anchor="w")
+        self.choose_button = ttk.Button(hash_page, text=self.tr("Choose a file"), command=self.choose_file)
+        self.choose_button.pack(anchor="w")
         self.filename = ttk.Label(hash_page, style="Muted.TLabel", wraplength=490)
         self.filename.pack(anchor="w", pady=(4, 8))
         self.expected = self.field(hash_page, "Expected SHA-256 (optional)")
@@ -92,9 +94,14 @@ class SharingWindow:
 
     def copy(self, value, status):
         text = value.get()
-        if text:
+        if not text:
+            return
+        try:
             self.window.clipboard_clear()
             self.window.clipboard_append(text)
+        except tk.TclError:
+            status.configure(text=self.tr("Clipboard unavailable."))
+        else:
             status.configure(text=self.tr("Copied."))
 
     def clean(self):
@@ -111,8 +118,6 @@ class SharingWindow:
         self.link_status.configure(text=message)
 
     def choose_file(self):
-        if self.calculate_button.instate(["disabled"]) and self.source is not None:
-            return
         chosen = filedialog.askopenfilename(parent=self.window, title=self.tr("Choose a file"))
         if chosen:
             self.source = Path(chosen)
@@ -132,6 +137,7 @@ class SharingWindow:
             self.hash_status.configure(text=self.tr(str(exc)))
             return
         self.calculate_button.state(["disabled"])
+        self.choose_button.state(["disabled"])
         self.hash_status.configure(text=self.tr("Calculating SHA-256..."))
         threading.Thread(target=self.calculate_file, args=(self.source, expected), daemon=True).start()
         self.window.after(40, self.check_result)
@@ -157,3 +163,4 @@ class SharingWindow:
         self.digest.set(digest)
         self.hash_status.configure(text=self.tr(message))
         self.calculate_button.state(["!disabled"])
+        self.choose_button.state(["!disabled"])
