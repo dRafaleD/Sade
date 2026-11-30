@@ -13,9 +13,23 @@ from pathlib import Path
 from audit_baseline import compare_baseline, read_baseline
 from directory_guard import pinned_directories
 from terminal_home import show_home
+from sharing_tools import CHANGED_FILE, INVALID_DIGEST, INVALID_LINK, READ_ERROR
+from sharing_tools import clean_link, expected_digest, sha256_file
 
 TURKISH = {
-    "Photo tools: sade photo --help": "Fotoğraf araçları: sade photo --help",
+    "Sharing tools: sade photo --help, sade link --help, sade hash --help": "Paylaşım araçları: sade photo --help, sade link --help, sade hash --help",
+    "Remove known tracking parameters from a link": "Bağlantıdaki bilinen takip parametrelerini kaldır",
+    "Link to clean": "Temizlenecek bağlantı",
+    "Recognized signature. Link left unchanged.": "Tanınan imza bulundu. Bağlantı değiştirilmedi.",
+    "Calculate or verify the SHA-256 of a file": "Dosyanın SHA-256 özetini hesapla veya doğrula",
+    "File to hash": "Özeti hesaplanacak dosya",
+    "Expected SHA-256": "Beklenen SHA-256",
+    "SHA-256 matches.": "SHA-256 eşleşiyor.",
+    "SHA-256 does not match.": "SHA-256 eşleşmiyor.",
+    INVALID_LINK: "Boşluk içermeyen tam bir HTTP veya HTTPS bağlantısı girin.",
+    INVALID_DIGEST: "Beklenen SHA-256 tam 64 onaltılık karakter içermeli.",
+    READ_ERROR: "Normal bir dosya okunamadı.",
+    CHANGED_FILE: "Dosya okunurken değişti. Yeniden deneyin.",
     "Inspect or remove embedded metadata from a photo": "Fotoğrafa gömülü bilgileri incele veya temizle",
     "Inspect metadata categories": "Gömülü bilgi türlerini incele",
     "Export a clean copy": "Temiz bir kopya oluştur",
@@ -363,6 +377,41 @@ def run_photo(arguments, tr) -> int:
     return 0
 
 
+def run_sharing_tool(command, arguments, tr) -> int:
+    if command == "link":
+        parser = argparse.ArgumentParser(prog="sade link",
+            description=tr("Remove known tracking parameters from a link"), allow_abbrev=False)
+        parser.add_argument("url", help=tr("Link to clean"))
+        args = parser.parse_args(arguments)
+        try:
+            link = clean_link(args.url)
+        except ValueError as exc:
+            print(tr(str(exc)), file=sys.stderr)
+            return 1
+        print(link.url)
+        if link.signed:
+            print(tr("Recognized signature. Link left unchanged."), file=sys.stderr)
+        return 0
+
+    parser = argparse.ArgumentParser(prog="sade hash",
+        description=tr("Calculate or verify the SHA-256 of a file"), allow_abbrev=False)
+    parser.add_argument("file", type=Path, help=tr("File to hash"))
+    parser.add_argument("--expect", metavar="SHA256", help=tr("Expected SHA-256"))
+    args = parser.parse_args(arguments)
+    try:
+        expected = expected_digest(args.expect) if args.expect is not None else None
+        digest = sha256_file(args.file)
+    except ValueError as exc:
+        print(tr(str(exc)), file=sys.stderr)
+        return 1
+    print(digest)
+    if expected is None:
+        return 0
+    matched = expected == digest
+    print(tr("SHA-256 matches." if matched else "SHA-256 does not match."), file=sys.stderr)
+    return int(not matched)
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     language_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -373,11 +422,15 @@ def main(argv=None) -> int:
         template = TURKISH.get(message, message) if language.lang == "tr" else message
         return template.format(**values) if values else template
 
-    if remaining and remaining[0] == "photo":
-        return run_photo(remaining[1:], tr)
+    if remaining:
+        command = remaining[0]
+        if command == "photo":
+            return run_photo(remaining[1:], tr)
+        if command in {"link", "hash"}:
+            return run_sharing_tool(command, remaining[1:], tr)
 
     parser = argparse.ArgumentParser(prog="sade", description=tr(__doc__), allow_abbrev=False,
-                                     epilog=tr("Photo tools: sade photo --help"))
+                                     epilog=tr("Sharing tools: sade photo --help, sade link --help, sade hash --help"))
     parser.add_argument("target", nargs="?", choices=("browser", "temp", "all", "audit"), help=tr("Location to preview, or audit for a local footprint analysis"))
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--browser", action="append", choices=tuple(BROWSER_PATHS),

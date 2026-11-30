@@ -1,10 +1,8 @@
 import io
-import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
 from sade import main
 from sharing_tools import CleanLink, clean_link, expected_digest, sha256_file
@@ -42,3 +40,22 @@ class FileHashTests(unittest.TestCase):
         self.assertEqual(expected_digest(digest.upper()), digest)
         with self.assertRaises(ValueError):
             expected_digest("123")
+
+
+
+class SharingCliTests(unittest.TestCase):
+    def test_turkish_signed_link_warning_stays_off_standard_output(self):
+        url = "https://example.org/?sig=abc&utm_source=ads"
+        with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(main(["link", url, "--lang", "tr"]), 0)
+        self.assertEqual(output.getvalue().strip(), url)
+        self.assertIn("Bağlantı değiştirilmedi", error.getvalue())
+
+    def test_hash_mismatch_returns_nonzero_and_prints_actual_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.txt"
+            path.write_text("show me", encoding="utf8")
+            with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(main(["hash", str(path), "--expect", "0" * 64]), 1)
+            self.assertEqual(output.getvalue().strip(), sha256_file(path))
+            self.assertIn("SHA-256 does not match", error.getvalue())
