@@ -11,6 +11,35 @@ from unittest.mock import Mock, patch
 
 from sade import BROWSER_PATHS, DAY_SECONDS, inspect_file, main, plan_cleanup, remove_candidate
 
+from terminal_home import FILE_MARK, render_home, show_home
+
+
+class TerminalHomeTests(unittest.TestCase):
+    def test_wide_home_shows_wordmark_and_file_icon_and_compact_home_uses_title(self):
+        identity = lambda message: message
+        wide = render_home(identity, width=80, color=False)
+        compact = render_home(identity, width=24, color=False)
+        self.assertIn(FILE_MARK[0], wide)
+        self.assertTrue(compact.startswith("SADE"))
+        self.assertNotIn(FILE_MARK[0], compact)
+        self.assertIn("Preview only", wide)
+
+    def test_menu_dispatches_fixed_preview_options(self):
+        output = io.StringIO()
+        output.isatty = lambda: True
+        run_preview = Mock()
+        with (
+            patch("terminal_home.sys.stdin", Mock(isatty=lambda: True)),
+            patch("builtins.input", side_effect=["--apply", "3", "?", "0"]),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(show_home(lambda message: message, run_preview, no_color=True), 0)
+        self.assertEqual([call.args[0] for call in run_preview.call_args_list], [
+            ["browser", "--browser", "firefox", "--summary"], ["--help"],
+        ])
+        self.assertIn("Choose 1-5", output.getvalue())
+        self.assertNotIn(chr(27), output.getvalue())
+
 
 @unittest.skipUnless(os.name == "nt", "Windows file cleanup")
 class CleanupTests(unittest.TestCase):
@@ -25,6 +54,24 @@ class CleanupTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         return path
+
+    def test_redirected_home_is_turkish_and_does_not_scan_or_prompt(self):
+        with (
+            patch("sade.plan_cleanup") as plan,
+            patch("builtins.input") as prompt,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["--lang", "tr", "--no-color"]), 0)
+        self.assertIn("Hızlı önizlemeler", output.getvalue())
+        self.assertNotIn(chr(27), output.getvalue())
+        plan.assert_not_called()
+        prompt.assert_not_called()
+
+    def test_apply_requires_an_explicit_target(self):
+        with patch("sade.show_home") as home, self.assertRaises(SystemExit) as error:
+            main(["--apply"])
+        self.assertEqual(error.exception.code, 2)
+        home.assert_not_called()
 
     def test_browser_plan_targets_cache_files_without_other_profile_data(self):
         profile = BROWSER_PATHS['chrome'] / "Default"

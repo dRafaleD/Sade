@@ -11,8 +11,24 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from directory_guard import pinned_directories
+from terminal_home import show_home
 
 TURKISH = {
+    "Local privacy cleanup": "Yerel gizlilik temizliği",
+    "System": "Sistem",
+    "Mode": "Mod",
+    "Preview only": "Yalnızca önizleme",
+    "Quick previews": "Hızlı önizlemeler",
+    "All default locations": "Tüm varsayılan konumlar",
+    "Chromium browser caches": "Chromium tarayıcı önbellekleri",
+    "Firefox disk cache": "Firefox disk önbelleği",
+    "All locations with Firefox": "Firefox dahil tüm konumlar",
+    "Help": "Yardım",
+    "Exit": "Çıkış",
+    "Select a preview": "Bir önizleme seçin",
+    "Choose 1-5, ? for help, or 0 to exit.": "1-5 arasında seçim yapın. Yardım için ?, çıkış için 0.",
+    "Disable terminal colors": "Terminal renklerini kapat",
+    "Choose a target to use cleanup options.": "Temizleme seçenekleri için bir hedef seçin.",
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
     "Include only this browser cache (repeat to select multiple browsers)": "Yalnızca bu tarayıcının önbelleğini seç (birden fazlası için tekrarla)",
     "Minimum age in days for temporary files (default and minimum: 7)": "Geçici dosyaların gün cinsinden minimum yaşı (varsayılan ve alt sınır: 7)",
@@ -183,24 +199,38 @@ def preview_report(target, root, candidates, failed, groups, *, summary):
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     language_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    language_parser.add_argument("--lang", choices=("en", "tr"), default=os.environ.get("SADE_LANG") or "en")
-    language, _ = language_parser.parse_known_args(arguments)
+    language_parser.add_argument("--lang", choices=("en", "tr"), default="tr" if os.environ.get("SADE_LANG", "").strip().lower() == "tr" else "en")
+    language, remaining = language_parser.parse_known_args(arguments)
 
     def tr(message, **values):
         template = TURKISH.get(message, message) if language.lang == "tr" else message
         return template.format(**values) if values else template
 
     parser = argparse.ArgumentParser(prog="sade", description=tr(__doc__), allow_abbrev=False)
-    parser.add_argument("target", choices=("browser", "temp", "all"), help=tr("Which locations to preview"))
+    parser.add_argument("target", nargs="?", choices=("browser", "temp", "all"), help=tr("Which locations to preview"))
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--browser", action="append", choices=tuple(BROWSER_PATHS),
                         help=tr("Include only this browser cache (repeat to select multiple browsers)"))
     parser.add_argument("--min-age-days", type=int, metavar="DAYS",
                         help=tr("Minimum age in days for temporary files (default and minimum: 7)"))
+    parser.add_argument("--no-color", action="store_true", help=tr("Disable terminal colors"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
     parser.add_argument("--json", action="store_true", help=tr("Write the preview as JSON to standard output"))
     args = parser.parse_args(arguments)
+    if os.name != "nt":
+        parser.error(tr("Sade currently supports Windows only."))
+    if args.target is None:
+        if any(option != "--no-color" for option in remaining):
+            parser.error(tr("Choose a target to use cleanup options."))
+
+        def run_preview(options):
+            if options == ["--help"]:
+                parser.print_help()
+            else:
+                main([*options, "--lang", language.lang])
+
+        return show_home(tr, run_preview, no_color=args.no_color)
     if args.browser and args.target == "temp":
         parser.error(tr("--browser requires the browser or all target."))
     if args.min_age_days is not None:
@@ -210,8 +240,6 @@ def main(argv=None) -> int:
             parser.error(tr("--min-age-days must be at least 7."))
     if args.apply and (args.summary or args.json):
         parser.error(tr("--summary and --json are preview-only. Omit them to use --apply."))
-    if os.name != "nt":
-        parser.error(tr("Sade currently supports Windows only."))
 
     root = Path.home() / "AppData" / "Local"
     browsers = tuple(dict.fromkeys(args.browser)) if args.browser else DEFAULT_BROWSERS
