@@ -89,6 +89,27 @@ class CleanupTests(unittest.TestCase):
         self.assertIn("[e/H]", confirm.call_args.args[0])
         self.assertFalse(target.exists())
 
+    def test_summary_groups_eligible_files_without_showing_paths(self):
+        base = Path("AppData/Local")
+        cache = self.create(base / BROWSERS[0] / "Default/Cache/Cache_Data/hidden-cache", "abc")
+        old = self.create(base / "Temp/hidden-temp.tmp", "12345")
+        age = self.now - WEEK_SECONDS - 60
+        os.utime(old, (age, age))
+        with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["all", "--lang", "en", "--summary"]), 0)
+        preview = output.getvalue()
+        self.assertIn("Chrome: 1 files (3 bytes)", preview)
+        self.assertIn("Temporary files: 1 files (5 bytes)", preview)
+        self.assertIn("2 eligible files (8 bytes)", preview)
+        self.assertNotIn("hidden-", preview)
+        self.assertTrue(cache.exists() and old.exists())
+
+    def test_summary_cannot_authorize_file_removal(self):
+        with patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+            main(["temp", "--summary", "--apply"])
+        self.assertEqual(error.exception.code, 2)
+        plan.assert_not_called()
+
     def test_confirmation_is_required_before_deleting_previewed_files(self):
         target = self.create("AppData/Local/Temp/sample.tmp")
         age = self.now - WEEK_SECONDS - 60

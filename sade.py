@@ -14,6 +14,12 @@ from directory_guard import pinned_directories
 TURKISH = {
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
     "Which locations to preview": "Önizlenecek konumlar",
+    "Show counts and sizes without individual paths (preview only)": "Dosya yolları yerine sayı ve boyut özeti göster (yalnızca önizleme)",
+    "--summary cannot be used with --apply.": "--summary ile --apply birlikte kullanılamaz.",
+    "Temporary files": "Geçici dosyalar",
+    "{group}: {count:,} files ({size:,} bytes)": "{group}: {count:,} dosya ({size:,} bayt)",
+    "{count:,} inaccessible paths.": "{count:,} konuma erişilemedi.",
+    "Delete the previewed temporary files? [y/N] ": "Listedeki geçici dosyalar silinsin mi? [e/H] ",
     "Ask for confirmation after showing the preview": "Önizlemeden sonra onay iste",
     "Interface language": "Arayüz dili",
     "Sade currently supports Windows only.": "Sade şu anda Windows destekliyor.",
@@ -32,6 +38,15 @@ BROWSERS = (
     Path("Microsoft/Edge/User Data"),
     Path("BraveSoftware/Brave-Browser/User Data"),
 )
+GROUPS = {
+    "chrome": "Chrome",
+    "edge": "Edge",
+    "brave": "Brave",
+    "temp": "Temporary files",
+}
+GROUP_BY_ROOT = dict(zip((browser.parts[0].casefold() for browser in BROWSERS), GROUPS))
+GROUP_BY_ROOT["temp"] = "temp"
+
 PROFILE = re.compile(r"Default|Profile [0-9]+")
 WEEK_SECONDS = 7 * 24 * 60 * 60
 
@@ -113,6 +128,16 @@ def display_path(path: Path, root: Path) -> str:
     return repr(path.relative_to(root).as_posix())
 
 
+def preview_groups(candidates: list[Candidate], root: Path) -> dict[str, dict[str, int]]:
+    groups = {}
+    for candidate in candidates:
+        origin = candidate.path.relative_to(root).parts[0].casefold()
+        values = groups.setdefault(GROUP_BY_ROOT[origin], {"count": 0, "bytes": 0})
+        values["count"] += 1
+        values["bytes"] += candidate.size
+    return groups
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     language_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -127,17 +152,28 @@ def main(argv=None) -> int:
     parser.add_argument("target", choices=("browser", "temp", "all"), help=tr("Which locations to preview"))
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
+    parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
     args = parser.parse_args(arguments)
+    if args.summary and args.apply:
+        parser.error(tr("--summary cannot be used with --apply."))
     if os.name != "nt":
         parser.error(tr("Sade currently supports Windows only."))
 
     root = Path.home() / "AppData" / "Local"
     candidates, failed = plan_cleanup(root, args.target, now=time.time())
-    for candidate in candidates:
-        print(f"  {display_path(candidate.path, root)}  ({candidate.size:,} {tr('bytes')})")
-    for path in failed:
-        print(tr("Skipped inaccessible path: {path}", path=display_path(path, root)), file=sys.stderr)
-    print(tr("{count:,} eligible files ({size:,} bytes).", count=len(candidates), size=sum(item.size for item in candidates)))
+    groups = preview_groups(candidates, root)
+    if not args.summary:
+        for candidate in candidates:
+            print(f"  {display_path(candidate.path, root)}  ({candidate.size:,} {tr('bytes')})")
+        for path in failed:
+            print(tr("Skipped inaccessible path: {path}", path=display_path(path, root)), file=sys.stderr)
+    elif failed:
+        print(tr("{count:,} inaccessible paths.", count=len(failed)), file=sys.stderr)
+    for group, values in groups.items():
+        print(tr("{group}: {count:,} files ({size:,} bytes)",
+                 group=tr(GROUPS[group]), count=values["count"], size=values["bytes"]))
+    print(tr("{count:,} eligible files ({size:,} bytes).", count=len(candidates),
+             size=sum(values["bytes"] for values in groups.values())))
     if not args.apply or not candidates:
         return int(bool(failed))
 
@@ -145,7 +181,12 @@ def main(argv=None) -> int:
         print(tr("Cleanup requires an interactive terminal."), file=sys.stderr)
         return 2
     try:
-        confirmed = input(tr("Close the selected browsers first. Delete the previewed files? [y/N] "))
+        prompt = (
+            "Close the selected browsers first. Delete the previewed files? [y/N] "
+            if any(group != "temp" for group in groups)
+            else "Delete the previewed temporary files? [y/N] "
+        )
+        confirmed = input(tr(prompt))
     except (EOFError, KeyboardInterrupt):
         print()
         return 2
