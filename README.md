@@ -32,7 +32,7 @@ py -3 .\sade.py
 ```
 
 The dashboard shows system information and shortcuts for browser caches and
-temporary files. Select 1-5 for a preview, ? for command help, or 0 to exit.
+temporary files. Select 1-5 for a preview, 6 for analysis, ? for command help, or 0 to exit.
 Use `--no-color` or the `NO_COLOR` environment variable for plain text.
 
 ## Cleanup scope
@@ -98,6 +98,22 @@ and confirm `--apply`.
 | `0` | Completed, no eligible files, or confirmation declined |
 | `1` | One or more eligible paths could not be inspected or processed |
 | `2` | Invalid options, unsupported platform, or cleanup confirmation unavailable |
+
+## Local footprint analysis
+
+Run an aggregate analysis of supported browser-cache files and temporary
+files eligible for cleanup. Use shortcut 6 in the dashboard or run:
+
+```powershell
+py -3 .\sade.py audit
+py -3 .\sade.py audit --browser firefox --min-age-days 30 --json
+```
+
+The terminal lists categories by size and shows file age based on the last
+modification timestamp. JSON includes overall age totals under
+`age_by_last_modified` and category-level totals under `age_by_group`.
+Audit output shows counts and sizes without file names, file contents, or
+visited URLs. Use `all`, `browser`, or `temp` to preview individual candidates.
 
 ## Find the largest eligible files
 

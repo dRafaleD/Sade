@@ -18,8 +18,8 @@ py -3 .\sade.py --lang tr
 ```
 
 Ana menü sistem bilgilerini ve tarayıcı önbellekleri ile geçici dosyalar için
-önizleme kısayollarını gösterir. Önizleme için 1-5, yardım için ?, çıkış için
-0 tuşunu kullanın. Düz metin için `--no-color` seçeneğini veya `NO_COLOR`
+önizleme kısayollarını gösterir. Önizleme için 1-5, analiz için 6, yardım için
+? ve çıkış için 0 tuşunu kullanın. Düz metin için `--no-color` seçeneğini veya `NO_COLOR`
 ortam değişkenini kullanabilirsiniz.
 
 ## Temizleme kapsamı
@@ -100,6 +100,22 @@ onaylamak için bu seçenekleri kaldırın.
 | `0` | İşlem tamamlandı, uygun dosya bulunamadı veya onay verilmedi |
 | `1` | Bir veya daha fazla konuma erişilemedi ya da dosya işlenemedi |
 | `2` | Geçersiz seçenek, desteklenmeyen sistem veya temizleme onayı alınamadı |
+
+## Yerel dijital ayak izi analizi
+
+Desteklenen tarayıcı önbellekleri ile temizliğe uygun geçici dosyaları toplu
+olarak incelemek için ana menüde 6'yı seçin veya şu komutları kullanın:
+
+```powershell
+py -3 .\sade.py --lang tr audit
+py -3 .\sade.py --lang tr audit --browser firefox --min-age-days 30 --json
+```
+
+Terminal kategorileri boyuta göre sıralar ve son değiştirilme zamanına göre
+yaş dağılımını gösterir. JSON biçiminde genel dağılım `age_by_last_modified`,
+kategoriye göre dağılım ise `age_by_group` alanındadır. Analiz dosya adlarını,
+içeriklerini ve ziyaret edilen adresleri göstermez. Tek tek dosyaları
+önizlemek için `all`, `browser` veya `temp` komutunu kullanın.
 
 ## En büyük uygun dosyaları bulma
 
