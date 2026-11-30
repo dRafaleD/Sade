@@ -136,12 +136,12 @@ class CleanupTests(unittest.TestCase):
 
     def test_firefox_opt_in_only_previews_recognizable_disk_cache_entries(self):
         base = Path("AppData/Local")
-        profile = base / BROWSER_PATHS["firefox"] / "acbd1234.default-release"
+        profile = base / BROWSER_PATHS["firefox"] / "acbd1234.d"
         entry = self.create(profile / "cache2/entries" / ("A1" * 20), "disk cache")
         others = [
             self.create(profile / "cache2/index"),
             self.create(profile / "cache2/entries/notes.txt"),
-            self.create(profile / "cache2/entries/nested" / ("B2" * 20)),
+            self.create(profile / "cache2/entries/sub" / ("B2" * 20)),
             self.create(profile / "places.sqlite"),
             self.create(profile / "cookies.sqlite"),
             self.create("AppData/Roaming/Mozilla/Firefox/Profiles/example/cache2/entries/" + "C3" * 20),
