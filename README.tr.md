@@ -11,6 +11,17 @@ dosyalarını inceler. Ağ bağlantısı ve yönetici yetkisi gerektirmez.
 Sade, OSINT ve çevrimiçi görünürlüğü inceleyen [Mesa](https://github.com/dRafaleD/Mesa)
 projesinden ayrı geliştirilir.
 
+## Terminal ana menüsü
+
+```powershell
+py -3 .\sade.py --lang tr
+```
+
+Ana menü sistem bilgilerini ve tarayıcı önbellekleri ile geçici dosyalar için
+önizleme kısayollarını gösterir. Önizleme için 1-5, yardım için ?, çıkış için
+0 tuşunu kullanın. Düz metin için `--no-color` seçeneğini veya `NO_COLOR`
+ortam değişkenini kullanabilirsiniz.
+
 ## Temizleme kapsamı
 
 | Hedef | Kapsam |
@@ -89,6 +100,19 @@ onaylamak için bu seçenekleri kaldırın.
 | `0` | İşlem tamamlandı, uygun dosya bulunamadı veya onay verilmedi |
 | `1` | Bir veya daha fazla konuma erişilemedi ya da dosya işlenemedi |
 | `2` | Geçersiz seçenek, desteklenmeyen sistem veya temizleme onayı alınamadı |
+
+## En büyük uygun dosyaları bulma
+
+```powershell
+py -3 .\sade.py --lang tr all --min-size-kib 1024 --largest-first
+```
+
+`--min-size-kib 1024` yalnızca 1 MiB ve üstü dosyaları dahil eder.
+`--largest-first` metin ve JSON önizlemelerinde dosyaları boyuta göre azalan
+sıralar. Temizliği aynı adaylarla sınırlamak için `--apply` ile birlikte aynı
+boyut filtresini kullanın. Bu seçenekler kullanıldığında JSON çıktısında
+alt sınır `filters.min_size_kib` alanında, sıralama ise `sort` alanında
+`size_desc` olarak görünür.
 
 ## Test
 

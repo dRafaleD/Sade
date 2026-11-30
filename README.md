@@ -25,6 +25,16 @@ add `--apply`, and confirm the preview in the terminal.
 py -3 .\sade.py browser --apply
 ```
 
+## Terminal dashboard
+
+```powershell
+py -3 .\sade.py
+```
+
+The dashboard shows system information and shortcuts for browser caches and
+temporary files. Select 1-5 for a preview, ? for command help, or 0 to exit.
+Use `--no-color` or the `NO_COLOR` environment variable for plain text.
+
 ## Cleanup scope
 
 | Target | Files eligible for preview |
@@ -88,6 +98,18 @@ and confirm `--apply`.
 | `0` | Completed, no eligible files, or confirmation declined |
 | `1` | One or more eligible paths could not be inspected or processed |
 | `2` | Invalid options, unsupported platform, or cleanup confirmation unavailable |
+
+## Find the largest eligible files
+
+```powershell
+py -3 .\sade.py all --min-size-kib 1024 --largest-first
+```
+
+`--min-size-kib 1024` includes files of 1 MiB or larger. `--largest-first`
+orders individual files by size in text and JSON previews. Use the same
+size filter with `--apply` to keep the cleanup limited to those candidates.
+JSON includes an explicit size threshold under `filters.min_size_kib` and
+a `sort` value of `size_desc` when the corresponding options are used.
 
 ## Development
 
