@@ -48,6 +48,25 @@ Sade dosya listesini yeniden gösterir ve silmeden önce terminalde onay ister.
 Önizlemeden sonra değişen dosyaları, bağlantıları ve erişemediği konumları
 atlar. Önbellek tarayıcı tarafından tekrar oluşturulabilir.
 
+## Tarayıcı ve geçici dosya yaşı seçimi
+
+```powershell
+py -3 .\sade.py --lang tr browser --browser firefox
+py -3 .\sade.py --lang tr browser --browser chrome --browser edge --summary
+py -3 .\sade.py --lang tr all --browser firefox --min-age-days 30 --summary --json
+```
+
+Varsayılan seçim Chrome, Edge ve Brave'dir. Bir veya daha fazla tarayıcıyı
+seçmek için `--browser` kullanın. Firefox yalnızca açıkça seçildiğinde taranır.
+Sade, Firefox için `AppData/Local/Mozilla/Firefox/Profiles` altındaki standart
+yerel profillerde `cache2/entries` klasörünün doğrudan içindeki tanınan disk
+önbelleği dosyalarına bakar. Temizliği uygulamadan önce Firefox'u kapatın.
+
+`temp` veya `all` ile `--min-age-days` kullanarak geçici dosyalar için yedi
+günlük alt sınırı yükseltin. `all` seçildiğinde tarayıcı filtresi önbelleğe, yaş
+filtresi ise geçici dosyalara uygulanır. JSON çıktısında etkin seçimler
+`filters` alanında görünür.
+
 ## Önizleme biçimleri
 
 ```powershell

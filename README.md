@@ -38,6 +38,25 @@ and session data. Sade skips linked files, changed candidates, and inaccessible
 paths. Applications can recreate cache files after cleanup. For reviewing
 information visible online, use the companion OSINT project [Mesa](https://github.com/dRafaleD/Mesa).
 
+## Select browsers and temporary-file age
+
+```powershell
+py -3 .\sade.py browser --browser firefox
+py -3 .\sade.py browser --browser chrome --browser edge --summary
+py -3 .\sade.py all --browser firefox --min-age-days 30 --summary --json
+```
+
+Chrome, Edge, and Brave are selected by default. Add `--browser` to choose
+one or more browsers. Firefox is available only when explicitly selected.
+For Firefox, Sade looks for standard local profiles under
+`AppData/Local/Mozilla/Firefox/Profiles` and includes only recognized disk-cache
+entry files directly inside `cache2/entries`. Close Firefox before applying cleanup.
+
+Use `--min-age-days` with `temp` or `all` to raise the minimum age above the
+seven-day default. With `all`, the browser selector affects browser caches
+and the age selector affects temporary files. JSON reports include the active
+selection under `filters`.
+
 ## Language
 
 English is the default. Pass `--lang en` or `--lang tr`, or set the
