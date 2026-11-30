@@ -10,10 +10,21 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from audit_baseline import compare_baseline, read_baseline
 from directory_guard import pinned_directories
 from terminal_home import show_home
 
 TURKISH = {
+    "Compare audit totals with an earlier Sade audit JSON file": "Analiz toplamlarını önceki bir Sade JSON raporuyla karşılaştır",
+    "--baseline requires the audit target.": "--baseline seçeneği audit hedefini gerektirir.",
+    "The baseline must be a valid Sade audit JSON report.": "Önceki rapor geçerli bir Sade audit JSON raporu olmalıdır.",
+    "The baseline contains inaccessible locations. Use a complete audit report.": "Önceki raporda erişilemeyen konumlar var. Tam bir analiz raporu kullanın.",
+    "The baseline uses different audit filters. Run with the same filters.": "Önceki rapor farklı filtrelerle alınmış. Aynı filtreleri kullanın.",
+    "The baseline file could not be read.": "Önceki rapor dosyası okunamadı.",
+    "Comparison unavailable: the current audit has inaccessible locations.": "Karşılaştırma yapılamadı. Bu analizde erişilemeyen konumlar var.",
+    "Change since the previous audit": "Önceki analize göre değişim",
+    "Total": "Toplam",
+    "{group}: {count:+,} files, {size:+,} bytes": "{group}: {count:+,} dosya, {size:+,} bayt",
     "Location to preview, or audit for a local footprint analysis": "Önizlenecek konum veya yerel ayak izi analizi için audit",
     "Local footprint analysis": "Yerel dijital ayak izi analizi",
     "Local footprint analysis (eligible files)": "Yerel dijital ayak izi analizi (temizliğe uygun dosyalar)",
@@ -277,6 +288,8 @@ def main(argv=None) -> int:
                         help=tr("Minimum age in days for temporary files (default and minimum: 7)"))
     parser.add_argument("--min-size-kib", type=int, metavar="KIB", help=tr("Only include files at least this large (KiB)"))
     parser.add_argument("--largest-first", action="store_true", help=tr("List the largest eligible files first"))
+    parser.add_argument("--baseline", type=Path, metavar="FILE",
+                        help=tr("Compare audit totals with an earlier Sade audit JSON file"))
     parser.add_argument("--no-color", action="store_true", help=tr("Disable terminal colors"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
@@ -305,6 +318,8 @@ def main(argv=None) -> int:
     if args.min_size_kib is not None and args.min_size_kib < 1:
         parser.error(tr("--min-size-kib must be at least 1."))
     audit = args.target == "audit"
+    if args.baseline is not None and not audit:
+        parser.error(tr("--baseline requires the audit target."))
     if audit and (args.apply or args.largest_first):
         parser.error(tr("--apply and --largest-first require a cleanup target."))
     if args.apply and (args.summary or args.json):
@@ -313,6 +328,18 @@ def main(argv=None) -> int:
     root = Path.home() / "AppData" / "Local"
     browsers = tuple(dict.fromkeys(args.browser)) if args.browser else DEFAULT_BROWSERS
     min_age_days = args.min_age_days or DEFAULT_TEMP_MIN_AGE_DAYS
+    filters = {
+        "browsers": list(browsers) if args.target != "temp" else [],
+        "temp_min_age_days": min_age_days if args.target != "browser" else None,
+    }
+    if args.min_size_kib is not None:
+        filters["min_size_kib"] = args.min_size_kib
+    baseline = None
+    if args.baseline is not None:
+        try:
+            baseline = read_baseline(args.baseline, filters)
+        except ValueError as exc:
+            parser.error(tr(str(exc)))
     now = time.time()
     candidates, failed = plan_cleanup(root, "all" if audit else args.target, now=now,
                                       browsers=browsers, min_age_days=min_age_days)
@@ -324,21 +351,19 @@ def main(argv=None) -> int:
     groups = preview_groups(candidates, root)
     total_bytes = sum(values["bytes"] for values in groups.values())
     largest = largest_group(groups, total_bytes) if audit else None
+    comparison = compare_baseline(baseline, groups, incomplete=bool(failed)) if baseline is not None else None
     ages, ages_by_group = analyze_ages(candidates, root, now=now) if audit else ({}, {})
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary or audit)
-        report["filters"] = {
-            "browsers": list(browsers) if args.target != "temp" else [],
-            "temp_min_age_days": min_age_days if args.target != "browser" else None,
-        }
-        if args.min_size_kib is not None:
-            report["filters"]["min_size_kib"] = args.min_size_kib
+        report["filters"] = filters
         if args.largest_first:
             report["sort"] = "size_desc"
         if audit:
             report["age_by_last_modified"] = ages
             report["age_by_group"] = ages_by_group
             report["largest_group"] = largest
+        if comparison is not None:
+            report["comparison"] = comparison
         print(json.dumps(report, indent=2))
         return int(bool(failed))
     if audit:
@@ -366,6 +391,16 @@ def main(argv=None) -> int:
                  group=tr(GROUPS[largest["group"]]), percent=largest["share_percent"]))
     total_label = "{count:,} eligible file ({size:,} bytes)." if len(candidates) == 1 else "{count:,} eligible files ({size:,} bytes)."
     print(tr(total_label, count=len(candidates), size=total_bytes))
+    if comparison is not None:
+        print()
+        if comparison["status"] == "incomplete":
+            print(tr("Comparison unavailable: the current audit has inaccessible locations."))
+        else:
+            print(tr("Change since the previous audit"))
+            delta = "{group}: {count:+,} files, {size:+,} bytes"
+            print(tr(delta, group=tr("Total"), count=comparison["count_delta"], size=comparison["bytes_delta"]))
+            for group, change in comparison["groups"].items():
+                print(tr(delta, group=tr(GROUPS[group]), count=change["count_delta"], size=change["bytes_delta"]))
     if not args.apply or not candidates:
         return int(bool(failed))
 

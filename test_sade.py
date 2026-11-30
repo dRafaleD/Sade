@@ -388,6 +388,62 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 2)
             plan.assert_not_called()
 
+    def test_audit_can_compare_previous_json_and_shows_new_and_removed_groups(self):
+        base = Path("AppData/Local")
+        cache_path = Path("Default/Cache/Cache_Data")
+        chrome = self.create(base / BROWSER_PATHS["chrome"] / cache_path / "private-entry", "12345")
+        baseline = self.root / "before.json"
+        with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["audit", "--browser", "chrome", "--browser", "edge", "--json"]), 0)
+        baseline.write_text(output.getvalue(), encoding="utf-16")
+        chrome.unlink()
+        self.create(base / BROWSER_PATHS["edge"] / cache_path / "new-entry", "123")
+        with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["audit", "--browser", "edge", "--browser", "chrome",
+                                   "--baseline", str(baseline), "--json"]), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["comparison"], {
+            "status": "ok", "count_delta": 0, "bytes_delta": -2,
+            "groups": {
+                "chrome": {"count_delta": -1, "bytes_delta": -5},
+                "edge": {"count_delta": 1, "bytes_delta": 3},
+            },
+        })
+        self.assertNotIn("private-entry", output.getvalue())
+        self.assertNotIn("new-entry", output.getvalue())
+
+    def test_incompatible_or_incomplete_baseline_is_rejected_before_scan(self):
+        baseline = self.root / "audit.json"
+        report = {
+            "target": "audit", "schema_version": 1, "eligible_count": 0,
+            "eligible_bytes": 0, "inaccessible_count": 0, "groups": {},
+            "filters": {"browsers": ["chrome"], "temp_min_age_days": 7},
+        }
+        for args, fields in (
+            (["--min-age-days", "30"], {}),
+            ([], {"groups": {"chrome": {"count": 1, "bytes": 5}}}),
+            ([], {"inaccessible_count": 1}),
+        ):
+            baseline.write_text(json.dumps({**report, **fields}), encoding="utf8")
+            with self.subTest(args=args, fields=fields), patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+                main(["audit", "--browser", "chrome", "--baseline", str(baseline), *args])
+            self.assertEqual(error.exception.code, 2)
+            plan.assert_not_called()
+
+    def test_incomplete_current_audit_omits_comparison_deltas(self):
+        baseline = self.root / "audit.json"
+        baseline.write_text(json.dumps({
+            "target": "audit", "schema_version": 1, "eligible_count": 0,
+            "eligible_bytes": 0, "inaccessible_count": 0, "groups": {},
+            "filters": {"browsers": ["chrome"], "temp_min_age_days": 7},
+        }), encoding="utf8")
+        with (
+            patch("sade.plan_cleanup", return_value=([], [self.root / "unavailable"])),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["audit", "--browser", "chrome", "--baseline", str(baseline), "--json"]), 1)
+        self.assertEqual(json.loads(output.getvalue())["comparison"], {"status": "incomplete"})
+
     def test_confirmation_is_required_before_deleting_previewed_files(self):
         target = self.create("AppData/Local/Temp/sample.tmp")
         age = self.now - (7 * DAY_SECONDS) - 60
