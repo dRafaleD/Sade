@@ -22,6 +22,22 @@ Ana menü sistem bilgilerini ve tarayıcı önbellekleri ile geçici dosyalar i�
 ? ve çıkış için 0 tuşunu kullanın. Düz metin için `--no-color` seçeneğini veya `NO_COLOR`
 ortam değişkenini kullanabilirsiniz.
 
+## Windows masaüstü uygulaması
+
+```powershell
+py -3 .\sade.py --gui --lang tr
+```
+
+Masaüstü uygulaması Tkinter içeren bir Python kurulumu gerektirir. Tarayıcıları,
+geçici dosya yaşını ve minimum boyutu seçip **Analizi başlat** düğmesine basın.
+Sekmelerde kategori toplamları, dosya yaşları ve en büyük 250 uygun dosyaya
+kadar önizleme bulunur. Dosya yolları `AppData/Local` klasörüne göredir.
+
+Toplu sonuçları kaydetmek için **Analizi JSON olarak kaydet** düğmesini kullanın.
+Değişimi görmek için aynı filtrelerle analiz çalıştırın ve **Önceki analizle
+karşılaştır** düğmesiyle eski JSON raporunu açın. Masaüstü arayüzü önizleme yapar.
+Temizliği uygulamak için terminalde hedef ve `--apply` kullanın.
+
 ## Temizleme kapsamı
 
 | Hedef | Kapsam |

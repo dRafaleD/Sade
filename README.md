@@ -35,6 +35,22 @@ The dashboard shows system information and shortcuts for browser caches and
 temporary files. Select 1-5 for a preview, 6 for analysis, ? for command help, or 0 to exit.
 Use `--no-color` or the `NO_COLOR` environment variable for plain text.
 
+## Windows desktop app
+
+```powershell
+py -3 .\sade.py --gui
+```
+
+The desktop app requires a Python installation with Tkinter. Select browsers,
+set the temporary-file age and minimum size, then click **Run analysis**.
+The tabs show category totals, age groups, and up to 250 of the largest eligible
+files. File paths are relative to the current user's `AppData/Local` directory.
+
+Use **Export audit JSON** to save aggregate results to a file. To review changes,
+run an analysis with matching filters, then use **Compare with previous audit**
+to open an earlier JSON report. The desktop app previews local files. For cleanup,
+use the CLI with a target and `--apply`.
+
 ## Cleanup scope
 
 | Target | Files eligible for preview |
