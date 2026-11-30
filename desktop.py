@@ -8,6 +8,9 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+from audit_baseline import FILTER_MISMATCH, INCOMPLETE_REPORT, INVALID_REPORT, READ_ERROR
+from audit_baseline import compare_baseline, read_baseline
+
 
 BACKGROUND = "#0c100f"
 PANEL = "#141b18"
@@ -23,6 +26,17 @@ TURKISH = {
     "Temporary file age (days)": "Geçici dosya yaşı (gün)",
     "Minimum file size (KiB)": "En düşük dosya boyutu (KiB)",
     "Run analysis": "Analizi başlat",
+    "Compare with previous audit": "Önceki analizle karşılaştır",
+    "Changes": "Değişiklikler",
+    "File count change": "Dosya sayısı farkı",
+    "Byte change": "Bayt farkı",
+    "Total": "Toplam",
+    "Comparison unavailable: the current audit has inaccessible locations.": "Karşılaştırma yapılamadı. Bu analizde erişilemeyen konumlar var.",
+    "Comparison complete.": "Karşılaştırma tamamlandı.",
+    FILTER_MISMATCH: "Önceki rapor farklı filtrelerle alınmış. Aynı filtreleri kullanın.",
+    INCOMPLETE_REPORT: "Önceki raporda erişilemeyen konumlar var. Tam bir analiz raporu kullanın.",
+    INVALID_REPORT: "Önceki rapor geçerli bir Sade audit JSON raporu olmalıdır.",
+    READ_ERROR: "Önceki rapor dosyası okunamadı.",
     "Export audit JSON": "Analizi JSON olarak kaydet",
     "Category": "Kategori",
     "Files": "Dosya",
@@ -96,12 +110,19 @@ class AuditWindow:
         self.start.pack(side="left")
         self.save = ttk.Button(actions, text=self.tr("Export audit JSON"), command=self.export, state="disabled")
         self.save.pack(side="left", padx=8)
+        self.compare = ttk.Button(actions, text=self.tr("Compare with previous audit"),
+                                  command=self.compare_report, state="disabled")
+        self.compare.pack(side="left")
 
         tabs = ttk.Notebook(body)
         tabs.pack(fill="both", expand=True)
+        self.tabs = tabs
         self.category_table = self.table(tabs, "Category", (("category", "Category", 270), ("count", "Files", 95), ("size", "Size (bytes)", 145)))
         self.age_table = self.table(tabs, "Modified age", (("age", "Modified age", 270), ("count", "Files", 95), ("size", "Size (bytes)", 145)))
         self.file_table = self.table(tabs, "File preview", (("path", "Path relative to AppData/Local", 470), ("size", "Size (bytes)", 145)))
+        self.change_table = self.table(tabs, "Changes", (
+            ("category", "Category", 270), ("count", "File count change", 130), ("size", "Byte change", 145),
+        ))
         self.preview_note = ttk.Label(tabs.nametowidget(self.file_table.winfo_parent()), style="Panel.TLabel")
         self.preview_note.grid(row=1, column=0, sticky="w", pady=(8, 0))
         self.status = ttk.Label(body, text=self.tr("Select browsers and run an analysis."), style="Muted.TLabel")
@@ -169,7 +190,8 @@ class AuditWindow:
         self.report = None
         self.start.state(["disabled"])
         self.save.state(["disabled"])
-        for table in (self.category_table, self.age_table, self.file_table):
+        self.compare.state(["disabled"])
+        for table in (self.category_table, self.age_table, self.file_table, self.change_table):
             table.delete(*table.get_children())
         self.preview_note.configure(text="")
         self.show_status("Running analysis...")
@@ -206,8 +228,35 @@ class AuditWindow:
         count = self.report["eligible_count"]
         self.preview_note.configure(text=self.tr("Showing {visible:,} of {total:,} files, largest first.", visible=len(files), total=count))
         self.save.state(["!disabled"])
+        self.compare.state(["!disabled"])
         self.show_status("{count:,} eligible files · {size:,} bytes · {failed:,} inaccessible locations",
                          count=count, size=self.report["eligible_bytes"], failed=self.report["inaccessible_count"])
+
+    def compare_report(self):
+        if self.report is None:
+            return
+        if self.report["inaccessible_count"]:
+            self.show_status("Comparison unavailable: the current audit has inaccessible locations.", error=True)
+            return
+        path = filedialog.askopenfilename(
+            parent=self.root, title=self.tr("Compare with previous audit"),
+            filetypes=[(self.tr("JSON report"), "*.json")],
+        )
+        if not path:
+            return
+        try:
+            baseline = read_baseline(Path(path), self.report["filters"])
+        except ValueError as exc:
+            self.show_status(str(exc), error=True)
+            return
+        comparison = compare_baseline(baseline, self.report["groups"], incomplete=False)
+        self.change_table.delete(*self.change_table.get_children())
+        rows = [(self.tr("Total"), comparison)]
+        rows.extend((self.group_labels[key], change) for key, change in comparison["groups"].items())
+        for label, change in rows:
+            self.change_table.insert("", "end", values=(label, f"{change['count_delta']:+,}", f"{change['bytes_delta']:+,}"))
+        self.tabs.select(self.change_table.winfo_parent())
+        self.show_status("Comparison complete.")
 
     def export(self):
         if self.report is None:
