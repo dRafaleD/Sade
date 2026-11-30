@@ -17,6 +17,7 @@ TURKISH = {
     "Location to preview, or audit for a local footprint analysis": "Önizlenecek konum veya yerel ayak izi analizi için audit",
     "Local footprint analysis": "Yerel dijital ayak izi analizi",
     "Local footprint analysis (eligible files)": "Yerel dijital ayak izi analizi (temizliğe uygun dosyalar)",
+    "Largest category by size: {group} ({percent}%)": "Boyuta göre en büyük kategori: {group} (%{percent})",
     "Modified age": "Son değiştirilme yaşı",
     "Less than 7 days": "7 günden yeni",
     "7 to 29 days": "7-29 gün",
@@ -226,6 +227,14 @@ def analyze_ages(candidates: list[Candidate], root: Path, *, now: float):
     return totals, by_group
 
 
+def largest_group(groups: dict[str, dict[str, int]], total_bytes: int) -> dict | None:
+    if not total_bytes:
+        return None
+    group = min(groups, key=lambda key: (-groups[key]["bytes"], key))
+    share = (groups[group]["bytes"] * 100 + total_bytes // 2) // total_bytes
+    return {"group": group, "share_percent": share}
+
+
 def print_tally(tr, group, count, size):
     line = "{group}: {count:,} file ({size:,} bytes)" if count == 1 else "{group}: {count:,} files ({size:,} bytes)"
     print(tr(line, group=group, count=count, size=size))
@@ -313,6 +322,8 @@ def main(argv=None) -> int:
     if args.largest_first:
         candidates.sort(key=lambda candidate: candidate.size, reverse=True)
     groups = preview_groups(candidates, root)
+    total_bytes = sum(values["bytes"] for values in groups.values())
+    largest = largest_group(groups, total_bytes) if audit else None
     ages, ages_by_group = analyze_ages(candidates, root, now=now) if audit else ({}, {})
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary or audit)
@@ -327,6 +338,7 @@ def main(argv=None) -> int:
         if audit:
             report["age_by_last_modified"] = ages
             report["age_by_group"] = ages_by_group
+            report["largest_group"] = largest
         print(json.dumps(report, indent=2))
         return int(bool(failed))
     if audit:
@@ -349,8 +361,11 @@ def main(argv=None) -> int:
         for key, values in ages.items():
             if values["count"]:
                 print_tally(tr, tr(AGE_LABELS[key]), values["count"], values["bytes"])
+    if largest is not None:
+        print(tr("Largest category by size: {group} ({percent}%)",
+                 group=tr(GROUPS[largest["group"]]), percent=largest["share_percent"]))
     total_label = "{count:,} eligible file ({size:,} bytes)." if len(candidates) == 1 else "{count:,} eligible files ({size:,} bytes)."
-    print(tr(total_label, count=len(candidates), size=sum(values["bytes"] for values in groups.values())))
+    print(tr(total_label, count=len(candidates), size=total_bytes))
     if not args.apply or not candidates:
         return int(bool(failed))
 

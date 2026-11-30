@@ -9,9 +9,18 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from sade import BROWSER_PATHS, DAY_SECONDS, inspect_file, main, plan_cleanup, remove_candidate
+from sade import BROWSER_PATHS, DAY_SECONDS, inspect_file, largest_group, main, plan_cleanup, remove_candidate
 
 from terminal_home import FILE_MARK, render_home, show_home
+
+
+class AuditSummaryTests(unittest.TestCase):
+    def test_zero_size_has_no_largest_category(self):
+        self.assertIsNone(largest_group({"temp": {"count": 1, "bytes": 0}}, 0))
+
+    def test_equal_sizes_choose_a_stable_category(self):
+        groups = {"temp": {"count": 1, "bytes": 5}, "edge": {"count": 1, "bytes": 5}}
+        self.assertEqual(largest_group(groups, 10), {"group": "edge", "share_percent": 50})
 
 
 class TerminalHomeTests(unittest.TestCase):
@@ -341,6 +350,7 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(report["target"], "audit")
         self.assertEqual(report["eligible_count"], 5)
         self.assertEqual(report["eligible_bytes"], 20)
+        self.assertEqual(report["largest_group"], {"group": "temp", "share_percent": 75})
         self.assertEqual(report["age_by_last_modified"], {
             "future": {"count": 1, "bytes": 2},
             "under_7_days": {"count": 1, "bytes": 3},
