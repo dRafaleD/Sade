@@ -1,55 +1,56 @@
+![Sade — Windows local privacy cleanup](assets/sade-banner.webp)
+
 # Sade
 
-**Windows için önizlemeli dijital ayak izi temizleyicisi.** Sade, mevcut Windows
-kullanıcısının yeniden oluşturulabilen tarayıcı önbelleğini ve eski geçici
-dosyalarını inceler. Ağ bağlantısı ve yönetici yetkisi gerektirmez.
+**English** · [Türkçe](README.tr.md)
 
-Sade, OSINT ve çevrimiçi görünürlüğü inceleyen [Mesa](https://github.com/dRafaleD/Mesa)
-projesinden ayrı geliştirilir.
+Sade is a preview-first Windows utility for clearing supported browser caches
+and old temporary files from the current user profile. It runs locally, without
+administrator privileges or third-party Python dependencies.
 
-## Temizleme kapsamı
+## Quick start
 
-| Hedef | Kapsam |
-| --- | --- |
-| `browser` | Chrome, Edge ve Brave'in varsayılan konumlarındaki `Default` ve `Profile N` profillerine ait `Cache/Cache_Data` dosyaları |
-| `temp` | Kullanıcının `AppData/Local/Temp` dizininde, en az 7 gündür değişmemiş ve doğrudan dizinin içinde bulunan `.tmp` dosyaları |
-| `all` | Her iki hedef |
-
-Tarayıcı ziyaret geçmişi, çerezler, parolalar, yer işaretleri ve oturum
-verileri bu kapsamın dışındadır. Özel tarayıcı veri konumları taranmaz.
-Çevrimiçi bir profili veya web sitesinde yayımlanmış bir kaydı kaldırmak
-için ilgili hizmetin kendi gizlilik ve hesap ayarlarını kullanın.
-
-## Kullanım
-
-Windows'ta Python 3.10 veya üzeriyle, proje klasöründen çalıştırın.
+Requires Windows and Python 3.10 or later. Run the commands from the repository directory.
 
 ```powershell
-py -3 .\sade.py browser
-py -3 .\sade.py temp
+git clone https://github.com/dRafaleD/Sade.git
+cd Sade
 py -3 .\sade.py all
 ```
 
-Bu komutlar yalnızca dosya listesini ve toplam boyutu gösterir. Önizlemeyi
-inceledikten sonra ilgili tarayıcıları kapatın ve onaylı temizleme için
-`--apply` kullanın.
+Preview is the default. To remove the listed files, close the relevant browsers,
+add `--apply`, and confirm the preview in the terminal.
 
 ```powershell
 py -3 .\sade.py browser --apply
 ```
 
-Sade dosya listesini yeniden gösterir ve silmeden önce terminalde onay ister.
-Önizlemeden sonra değişen dosyaları, bağlantıları ve erişemediği konumları
-atlar. Önbellek tarayıcı tarafından tekrar oluşturulabilir.
+## Cleanup scope
 
-## Test
+| Target | Files eligible for preview |
+| --- | --- |
+| `browser` | Regular files directly under `Cache/Cache_Data` in Chrome, Edge, or Brave `Default` and `Profile N` profiles in their standard locations |
+| `temp` | Regular `.tmp` files directly under the current user's `AppData/Local/Temp` folder, when last modified at least seven days ago |
+| `all` | Both locations |
+
+The supported folders exclude browsing history, cookies, passwords, bookmarks,
+and session data. Sade skips linked files, changed candidates, and inaccessible
+paths. Applications can recreate cache files after cleanup. For reviewing
+information visible online, use the companion OSINT project [Mesa](https://github.com/dRafaleD/Mesa).
+
+## Language
+
+English is the default. Pass `--lang en` or `--lang tr`, or set the
+`SADE_LANG` environment variable to select a default.
+
+```powershell
+py -3 .\sade.py --lang tr temp
+```
+
+## Development
 
 ```powershell
 py -3 -m unittest -v
 ```
 
-Testler geçici bir klasörde oluşturulan örnek dosyaları kullanır.
-
-## Lisans
-
-MIT. [Lisans metni](LICENSE).
+The tests use temporary fixtures. [MIT license](LICENSE).
