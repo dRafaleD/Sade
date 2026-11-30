@@ -40,6 +40,29 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual([item.path for item in candidates], [cache])
         self.assertTrue(cache.is_file())
 
+    def test_repeated_browser_selection_applies_only_to_the_chosen_browser(self):
+        base = Path("AppData/Local")
+        cache = Path("Default/Cache/Cache_Data/entry")
+        chrome = self.create(base / BROWSER_PATHS["chrome"] / cache)
+        edge = self.create(base / BROWSER_PATHS["edge"] / cache)
+        brave = self.create(base / BROWSER_PATHS["brave"] / cache)
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.sys.stdin", Mock(isatty=lambda: True)),
+            patch("builtins.input", return_value="yes"),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(main(["browser", "--browser", "edge", "--browser", "edge", "--apply"]), 0)
+        self.assertFalse(edge.exists())
+        self.assertTrue(chrome.exists() and brave.exists())
+        self.assertIn("Edge: 1 file", output.getvalue())
+
+    def test_browser_filter_is_invalid_for_temp_target(self):
+        with patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+            main(["temp", "--browser", "edge"])
+        self.assertEqual(error.exception.code, 2)
+        plan.assert_not_called()
+
     def test_temp_requires_old_top_level_regular_tmp(self):
         old = self.create("Temp/old.tmp")
         self.create("Temp/new.tmp")

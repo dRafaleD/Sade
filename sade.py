@@ -14,6 +14,8 @@ from directory_guard import pinned_directories
 
 TURKISH = {
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
+    "Include only this browser cache (repeat to select multiple browsers)": "Yalnızca bu tarayıcının önbelleğini seç (birden fazlası için tekrarla)",
+    "--browser requires the browser or all target.": "--browser seçeneği browser veya all hedefini gerektirir.",
     "Which locations to preview": "Önizlenecek konumlar",
     "Show counts and sizes without individual paths (preview only)": "Dosya yolları yerine sayı ve boyut özeti göster (yalnızca önizleme)",
     "Write the preview as JSON to standard output": "Önizlemeyi standart çıktıya JSON olarak yaz",
@@ -71,13 +73,17 @@ def inspect_file(path: Path) -> Candidate | None:
     return Candidate(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def plan_cleanup(local_data: Path, target: str, *, now: float) -> tuple[list[Candidate], list[Path]]:
+def plan_cleanup(
+    local_data: Path, target: str, *, now: float, browsers: tuple[str, ...] | None = None,
+) -> tuple[list[Candidate], list[Path]]:
     candidates = []
     failed = []
     locations = []
     if target in {"browser", "all"}:
-        for browser in BROWSER_PATHS.values():
-            root = local_data / browser
+        for name, browser_path in BROWSER_PATHS.items():
+            if browsers is not None and name not in browsers:
+                continue
+            root = local_data / browser_path
             try:
                 with pinned_directories(root):
                     profiles = sorted(root.iterdir(), key=lambda path: path.name.casefold())
@@ -168,17 +174,22 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="sade", description=tr(__doc__), allow_abbrev=False)
     parser.add_argument("target", choices=("browser", "temp", "all"), help=tr("Which locations to preview"))
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
+    parser.add_argument("--browser", action="append", choices=tuple(BROWSER_PATHS),
+                        help=tr("Include only this browser cache (repeat to select multiple browsers)"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
     parser.add_argument("--json", action="store_true", help=tr("Write the preview as JSON to standard output"))
     args = parser.parse_args(arguments)
+    if args.browser and args.target == "temp":
+        parser.error(tr("--browser requires the browser or all target."))
     if args.apply and (args.summary or args.json):
         parser.error(tr("--summary and --json are preview-only. Omit them to use --apply."))
     if os.name != "nt":
         parser.error(tr("Sade currently supports Windows only."))
 
     root = Path.home() / "AppData" / "Local"
-    candidates, failed = plan_cleanup(root, args.target, now=time.time())
+    browsers = tuple(args.browser) if args.browser else None
+    candidates, failed = plan_cleanup(root, args.target, now=time.time(), browsers=browsers)
     groups = preview_groups(candidates, root)
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary)
