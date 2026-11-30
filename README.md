@@ -69,6 +69,24 @@ and PNG transparency. The output must be a new file with the same format.
 JPEGs are recompressed, and colors may change if an embedded profile is removed.
 Pillow is only needed for the photo tools.
 
+## Link cleanup and file verification
+
+```powershell
+py -3 .\sade.py link 'https://example.org/?id=42&utm_source=newsletter'
+Get-Content .\links.txt | py -3 .\sade.py link --stdin
+py -3 .\sade.py hash .\document.pdf
+```
+
+Link cleanup removes recognized tracking parameters, such as `utm_source` and
+`fbclid`. It keeps other query parameters and fragments, and leaves URLs with
+recognized signature parameters intact. Batch mode reads one link per line.
+Cleaned links go to standard output and warnings go to standard error.
+
+For file verification, add `--expect SHA256` with a trusted 64-character hex
+digest. A mismatch returns exit code `1`. Both tools work offline and are
+available in the desktop app under **Sharing tools**, where you can copy
+the cleaned link or checksum.
+
 ## Cleanup scope
 
 | Target | Files eligible for preview |

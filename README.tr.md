@@ -56,6 +56,25 @@ fotoğraf yönünü ve PNG şeffaflığını korur. Çıktı aynı biçimde yeni
 olmalıdır. JPEG yeniden sıkıştırılır. Gömülü renk profili kaldırıldığında
 renkler farklı görünebilir. Pillow yalnızca fotoğraf araçları için gerekir.
 
+## Bağlantı temizleme ve dosya doğrulama
+
+```powershell
+py -3 .\sade.py --lang tr link 'https://example.org/?id=42&utm_source=newsletter'
+Get-Content .\links.txt | py -3 .\sade.py --lang tr link --stdin
+py -3 .\sade.py --lang tr hash .\belge.pdf
+```
+
+Bağlantı temizleme `utm_source` ve `fbclid` gibi tanınan takip parametrelerini
+kaldırır. Diğer sorgu parametreleri ile bağlantıdaki bölüm işaretini korur.
+Tanınan imza parametresi varsa bağlantıyı olduğu gibi bırakır. Toplu mod satır
+başına bir bağlantı okur. Temiz bağlantılar standart çıktıya, uyarılar standart
+hata akışına yazılır.
+
+Dosyayı doğrulamak için `--expect SHA256` ile güvenilen bir kaynaktan aldığınız
+64 karakterlik özeti verin. Eşleşme yoksa çıkış kodu `1` olur. İki araç da
+çevrimdışı çalışır. Masaüstündeki **Paylaşım araçları** bölümünden temiz
+bağlantıyı veya hesaplanan dosya özetini kopyalayabilirsiniz.
+
 ## Temizleme kapsamı
 
 | Hedef | Kapsam |
