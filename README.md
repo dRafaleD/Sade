@@ -6,7 +6,7 @@
 
 Sade is a preview-first Windows utility for clearing supported browser caches
 and old temporary files from the current user profile. It runs locally, without
-administrator privileges or third-party Python dependencies.
+administrator privileges. The cleanup and analysis tools use the Python standard library.
 
 ## Quick start
 
@@ -50,6 +50,24 @@ Use **Export audit JSON** to save aggregate results to a file. To review changes
 run an analysis with matching filters, then use **Compare with previous audit**
 to open an earlier JSON report. The desktop app previews local files. For cleanup,
 use the CLI with a target and `--apply`.
+
+## Photo privacy before sharing
+
+Check a JPEG or PNG for embedded metadata and export a separate clean copy.
+The inspection displays metadata categories, such as EXIF and GPS, without
+printing their values.
+
+```powershell
+py -3 -m pip install Pillow
+py -3 .\sade.py photo inspect .\photo.jpg
+py -3 .\sade.py photo clean .\photo.jpg --output .\photo-clean.jpg
+```
+
+In the desktop app, use **Photo privacy** to select an image, inspect the
+metadata categories, and choose a destination. Sade preserves orientation
+and PNG transparency. The output must be a new file with the same format.
+JPEGs are recompressed, and colors may change if an embedded profile is removed.
+Pillow is only needed for the photo tools.
 
 ## Cleanup scope
 

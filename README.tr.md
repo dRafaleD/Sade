@@ -38,6 +38,24 @@ Değişimi görmek için aynı filtrelerle analiz çalıştırın ve **Önceki a
 karşılaştır** düğmesiyle eski JSON raporunu açın. Masaüstü arayüzü önizleme yapar.
 Temizliği uygulamak için terminalde hedef ve `--apply` kullanın.
 
+## Paylaşmadan önce fotoğraf gizliliği
+
+JPEG veya PNG fotoğraftaki gömülü bilgileri inceleyip ayrı bir temiz kopya
+oluşturun. İnceleme EXIF ve GPS gibi bilgi türlerini gösterir, değerlerini
+yazdırmaz.
+
+```powershell
+py -3 -m pip install Pillow
+py -3 .\sade.py --lang tr photo inspect .\fotograf.jpg
+py -3 .\sade.py --lang tr photo clean .\fotograf.jpg --output .\fotograf-temiz.jpg
+```
+
+Masaüstünde **Fotoğraf gizliliği** düğmesiyle görseli seçip bilgi türlerini
+inceleyebilir ve kopyanın kaydedileceği konumu belirleyebilirsiniz. Sade,
+fotoğraf yönünü ve PNG şeffaflığını korur. Çıktı aynı biçimde yeni bir dosya
+olmalıdır. JPEG yeniden sıkıştırılır. Gömülü renk profili kaldırıldığında
+renkler farklı görünebilir. Pillow yalnızca fotoğraf araçları için gerekir.
+
 ## Temizleme kapsamı
 
 | Hedef | Kapsam |
