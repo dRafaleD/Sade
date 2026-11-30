@@ -1,6 +1,7 @@
 """Preview and remove supported disposable files from the current Windows profile."""
 
 import argparse
+import json
 import os
 import re
 import stat
@@ -15,8 +16,11 @@ TURKISH = {
     "Preview and remove supported disposable files from the current Windows profile.": "Windows profilindeki geçici dosyaları önizle ve temizle.",
     "Which locations to preview": "Önizlenecek konumlar",
     "Show counts and sizes without individual paths (preview only)": "Dosya yolları yerine sayı ve boyut özeti göster (yalnızca önizleme)",
-    "--summary cannot be used with --apply.": "--summary ile --apply birlikte kullanılamaz.",
+    "Write the preview as JSON to standard output": "Önizlemeyi standart çıktıya JSON olarak yaz",
+    "--summary and --json are preview-only. Omit them to use --apply.": "--summary ve --json yalnızca önizleme içindir. --apply için bu seçenekleri kaldırın.",
     "Temporary files": "Geçici dosyalar",
+    "{group}: {count:,} file ({size:,} bytes)": "{group}: {count:,} dosya ({size:,} bayt)",
+    "{count:,} eligible file ({size:,} bytes).": "{count:,} uygun dosya ({size:,} bayt).",
     "{group}: {count:,} files ({size:,} bytes)": "{group}: {count:,} dosya ({size:,} bayt)",
     "{count:,} inaccessible paths.": "{count:,} konuma erişilemedi.",
     "Delete the previewed temporary files? [y/N] ": "Listedeki geçici dosyalar silinsin mi? [e/H] ",
@@ -33,18 +37,13 @@ TURKISH = {
     "Removed {removed:,} of {count:,} previewed files.": "Listelenen {count:,} dosyanın {removed:,} tanesi silindi.",
 }
 
-BROWSERS = (
-    Path("Google/Chrome/User Data"),
-    Path("Microsoft/Edge/User Data"),
-    Path("BraveSoftware/Brave-Browser/User Data"),
-)
-GROUPS = {
-    "chrome": "Chrome",
-    "edge": "Edge",
-    "brave": "Brave",
-    "temp": "Temporary files",
+BROWSER_PATHS = {
+    "chrome": Path("Google/Chrome/User Data"),
+    "edge": Path("Microsoft/Edge/User Data"),
+    "brave": Path("BraveSoftware/Brave-Browser/User Data"),
 }
-GROUP_BY_ROOT = dict(zip((browser.parts[0].casefold() for browser in BROWSERS), GROUPS))
+GROUPS = {"chrome": "Chrome", "edge": "Edge", "brave": "Brave", "temp": "Temporary files"}
+GROUP_BY_ROOT = {path.parts[0].casefold(): browser for browser, path in BROWSER_PATHS.items()}
 GROUP_BY_ROOT["temp"] = "temp"
 
 PROFILE = re.compile(r"Default|Profile [0-9]+")
@@ -77,7 +76,7 @@ def plan_cleanup(local_data: Path, target: str, *, now: float) -> tuple[list[Can
     failed = []
     locations = []
     if target in {"browser", "all"}:
-        for browser in BROWSERS:
+        for browser in BROWSER_PATHS.values():
             root = local_data / browser
             try:
                 with pinned_directories(root):
@@ -138,6 +137,24 @@ def preview_groups(candidates: list[Candidate], root: Path) -> dict[str, dict[st
     return groups
 
 
+def preview_report(target, root, candidates, failed, groups, *, summary):
+    report = {
+        "schema_version": 1,
+        "target": target,
+        "eligible_count": len(candidates),
+        "eligible_bytes": sum(values["bytes"] for values in groups.values()),
+        "inaccessible_count": len(failed),
+        "groups": groups,
+    }
+    if not summary:
+        report["files"] = [
+            {"path": candidate.path.relative_to(root).as_posix(), "bytes": candidate.size}
+            for candidate in candidates
+        ]
+        report["inaccessible_paths"] = [path.relative_to(root).as_posix() for path in failed]
+    return report
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     language_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -153,15 +170,20 @@ def main(argv=None) -> int:
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--apply", action="store_true", help=tr("Ask for confirmation after showing the preview"))
     parser.add_argument("--summary", action="store_true", help=tr("Show counts and sizes without individual paths (preview only)"))
+    parser.add_argument("--json", action="store_true", help=tr("Write the preview as JSON to standard output"))
     args = parser.parse_args(arguments)
-    if args.summary and args.apply:
-        parser.error(tr("--summary cannot be used with --apply."))
+    if args.apply and (args.summary or args.json):
+        parser.error(tr("--summary and --json are preview-only. Omit them to use --apply."))
     if os.name != "nt":
         parser.error(tr("Sade currently supports Windows only."))
 
     root = Path.home() / "AppData" / "Local"
     candidates, failed = plan_cleanup(root, args.target, now=time.time())
     groups = preview_groups(candidates, root)
+    if args.json:
+        report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary)
+        print(json.dumps(report, indent=2))
+        return int(bool(failed))
     if not args.summary:
         for candidate in candidates:
             print(f"  {display_path(candidate.path, root)}  ({candidate.size:,} {tr('bytes')})")
@@ -170,10 +192,10 @@ def main(argv=None) -> int:
     elif failed:
         print(tr("{count:,} inaccessible paths.", count=len(failed)), file=sys.stderr)
     for group, values in groups.items():
-        print(tr("{group}: {count:,} files ({size:,} bytes)",
-                 group=tr(GROUPS[group]), count=values["count"], size=values["bytes"]))
-    print(tr("{count:,} eligible files ({size:,} bytes).", count=len(candidates),
-             size=sum(values["bytes"] for values in groups.values())))
+        label = "{group}: {count:,} file ({size:,} bytes)" if values["count"] == 1 else "{group}: {count:,} files ({size:,} bytes)"
+        print(tr(label, group=tr(GROUPS[group]), count=values["count"], size=values["bytes"]))
+    total_label = "{count:,} eligible file ({size:,} bytes)." if len(candidates) == 1 else "{count:,} eligible files ({size:,} bytes)."
+    print(tr(total_label, count=len(candidates), size=sum(values["bytes"] for values in groups.values())))
     if not args.apply or not candidates:
         return int(bool(failed))
 

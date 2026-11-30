@@ -1,14 +1,15 @@
 import io
+import json
 import os
 import stat
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from sade import BROWSERS, WEEK_SECONDS, inspect_file, main, plan_cleanup, remove_candidate
+from sade import BROWSER_PATHS, WEEK_SECONDS, inspect_file, main, plan_cleanup, remove_candidate
 
 
 @unittest.skipUnless(os.name == "nt", "Windows file cleanup")
@@ -26,12 +27,12 @@ class CleanupTests(unittest.TestCase):
         return path
 
     def test_browser_plan_targets_cache_files_without_other_profile_data(self):
-        profile = BROWSERS[0] / "Default"
+        profile = BROWSER_PATHS['chrome'] / "Default"
         cache = self.create(profile / "Cache/Cache_Data/entry")
         self.create(profile / "History")
         self.create(profile / "Network/Cookies")
         self.create(profile / "Cache/Cache_Data/nested/entry")
-        self.create(BROWSERS[0] / "Arbitrary folder/Cache/Cache_Data/entry")
+        self.create(BROWSER_PATHS['chrome'] / "Arbitrary folder/Cache/Cache_Data/entry")
 
         candidates, errors = plan_cleanup(self.root, "browser", now=self.now)
 
@@ -91,15 +92,15 @@ class CleanupTests(unittest.TestCase):
 
     def test_summary_groups_eligible_files_without_showing_paths(self):
         base = Path("AppData/Local")
-        cache = self.create(base / BROWSERS[0] / "Default/Cache/Cache_Data/hidden-cache", "abc")
+        cache = self.create(base / BROWSER_PATHS['chrome'] / "Default/Cache/Cache_Data/hidden-cache", "abc")
         old = self.create(base / "Temp/hidden-temp.tmp", "12345")
         age = self.now - WEEK_SECONDS - 60
         os.utime(old, (age, age))
         with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(["all", "--lang", "en", "--summary"]), 0)
         preview = output.getvalue()
-        self.assertIn("Chrome: 1 files (3 bytes)", preview)
-        self.assertIn("Temporary files: 1 files (5 bytes)", preview)
+        self.assertIn("Chrome: 1 file (3 bytes)", preview)
+        self.assertIn("Temporary files: 1 file (5 bytes)", preview)
         self.assertIn("2 eligible files (8 bytes)", preview)
         self.assertNotIn("hidden-", preview)
         self.assertTrue(cache.exists() and old.exists())
@@ -107,6 +108,42 @@ class CleanupTests(unittest.TestCase):
     def test_summary_cannot_authorize_file_removal(self):
         with patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
             main(["temp", "--summary", "--apply"])
+        self.assertEqual(error.exception.code, 2)
+        plan.assert_not_called()
+
+    def test_json_preview_uses_local_relative_paths_and_stable_keys(self):
+        target = self.create("AppData/Local/Temp/örnek.tmp", "data")
+        age = self.now - WEEK_SECONDS - 60
+        os.utime(target, (age, age))
+        with patch("sade.Path.home", return_value=self.root), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["temp", "--lang", "tr", "--json"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["eligible_count"], 1)
+        self.assertEqual(report["groups"], {"temp": {"count": 1, "bytes": 4}})
+        self.assertEqual(report["files"], [{"path": "Temp/örnek.tmp", "bytes": 4}])
+        self.assertTrue(target.exists())
+
+    def test_json_summary_reports_scan_error_without_exposing_paths(self):
+        root = self.root / "AppData" / "Local"
+        blocked = root / "Temp" / "private.tmp"
+        with (
+            patch("sade.Path.home", return_value=self.root),
+            patch("sade.plan_cleanup", return_value=([], [blocked])),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as error,
+        ):
+            self.assertEqual(main(["temp", "--json", "--summary"]), 1)
+        self.assertEqual(error.getvalue(), "")
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["inaccessible_count"], 1)
+        self.assertNotIn("files", report)
+        self.assertNotIn("inaccessible_paths", report)
+        self.assertNotIn("private.tmp", output.getvalue())
+
+    def test_json_cannot_authorize_file_removal(self):
+        with patch("sade.plan_cleanup") as plan, self.assertRaises(SystemExit) as error:
+            main(["temp", "--json", "--apply"])
         self.assertEqual(error.exception.code, 2)
         plan.assert_not_called()
 
