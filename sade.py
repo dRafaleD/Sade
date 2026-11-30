@@ -15,6 +15,26 @@ from directory_guard import pinned_directories
 from terminal_home import show_home
 
 TURKISH = {
+    "Photo tools: sade photo --help": "Fotoğraf araçları: sade photo --help",
+    "Inspect or remove embedded metadata from a photo": "Fotoğrafa gömülü bilgileri incele veya temizle",
+    "Inspect metadata categories": "Gömülü bilgi türlerini incele",
+    "Export a clean copy": "Temiz bir kopya oluştur",
+    "Path to a JPEG or PNG photo": "JPEG veya PNG fotoğrafın yolu",
+    "Path for the new copy": "Yeni kopyanın yolu",
+    "Photo tools require Pillow. Install it with: py -3 -m pip install Pillow": "Fotoğraf araçları Pillow gerektirir. Kurmak için: py -3 -m pip install Pillow",
+    "Image: {format}, {width} x {height} pixels": "Görsel: {format}, {width} x {height} piksel",
+    "Detected metadata: {categories}": "Bulunan gömülü bilgiler: {categories}",
+    "No supported metadata categories detected.": "Desteklenen gömülü bilgi türlerine rastlanmadı.",
+    "Clean copy created.": "Temiz kopya oluşturuldu.",
+    "ICC profile": "ICC renk profili",
+    "Photoshop/IPTC": "Photoshop/IPTC",
+    "Comments or text": "Yorum veya metin",
+    "Could not read the image. Use a valid JPEG or PNG file.": "Görsel okunamadı. Geçerli bir JPEG veya PNG dosyası kullanın.",
+    "Only single-frame JPEG and PNG images are supported.": "Tek kareli JPEG ve PNG görselleri desteklenir.",
+    "The image exceeds the safe decoding size.": "Görsel güvenli çözümleme boyutunu aşıyor.",
+    "Use an output extension that matches the input image format.": "Girdiyle aynı görsel biçimine ait bir çıktı uzantısı kullanın.",
+    "The output already exists. Choose a new filename.": "Çıktı zaten var. Yeni bir dosya adı seçin.",
+    "Could not write the clean copy.": "Temiz kopya kaydedilemedi.",
     "Open the desktop audit window": "Masaüstü analiz penceresini aç",
     "--gui cannot be combined with terminal options.": "--gui terminal seçenekleriyle birlikte kullanılamaz.",
     "The desktop window requires Python with Tkinter.": "Masaüstü penceresi için Tkinter içeren bir Python kurulumu gerekir.",
@@ -305,6 +325,43 @@ def desktop_scan(browsers, min_age_days, min_size_kib):
     return report, files
 
 
+def run_photo(arguments, tr) -> int:
+    parser = argparse.ArgumentParser(
+        prog="sade photo", description=tr("Inspect or remove embedded metadata from a photo"), allow_abbrev=False,
+    )
+    actions = parser.add_subparsers(dest="action", required=True)
+    inspect = actions.add_parser("inspect", help=tr("Inspect metadata categories"), allow_abbrev=False)
+    clean = actions.add_parser("clean", help=tr("Export a clean copy"), allow_abbrev=False)
+    for action in (inspect, clean):
+        action.add_argument("source", type=Path, help=tr("Path to a JPEG or PNG photo"))
+    clean.add_argument("--output", type=Path, required=True, help=tr("Path for the new copy"))
+    args = parser.parse_args(arguments)
+    if os.name != "nt":
+        parser.error(tr("Sade currently supports Windows only."))
+
+    try:
+        from photo_privacy import inspect_photo, write_clean_copy
+    except ImportError:
+        print(tr("Photo tools require Pillow. Install it with: py -3 -m pip install Pillow"), file=sys.stderr)
+        return 1
+
+    try:
+        if args.action == "inspect":
+            image_format, width, height, categories = inspect_photo(args.source)
+            print(tr("Image: {format}, {width} x {height} pixels", format=image_format, width=width, height=height))
+            if categories:
+                print(tr("Detected metadata: {categories}", categories=", ".join(tr(label) for label in categories)))
+            else:
+                print(tr("No supported metadata categories detected."))
+        else:
+            write_clean_copy(args.source, args.output)
+            print(tr("Clean copy created."))
+    except ValueError as exc:
+        print(tr(str(exc)), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     language_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -315,7 +372,11 @@ def main(argv=None) -> int:
         template = TURKISH.get(message, message) if language.lang == "tr" else message
         return template.format(**values) if values else template
 
-    parser = argparse.ArgumentParser(prog="sade", description=tr(__doc__), allow_abbrev=False)
+    if remaining and remaining[0] == "photo":
+        return run_photo(remaining[1:], tr)
+
+    parser = argparse.ArgumentParser(prog="sade", description=tr(__doc__), allow_abbrev=False,
+                                     epilog=tr("Photo tools: sade photo --help"))
     parser.add_argument("target", nargs="?", choices=("browser", "temp", "all", "audit"), help=tr("Location to preview, or audit for a local footprint analysis"))
     parser.add_argument("--lang", choices=("en", "tr"), help=tr("Interface language"))
     parser.add_argument("--browser", action="append", choices=tuple(BROWSER_PATHS),

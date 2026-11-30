@@ -1,7 +1,12 @@
+import io
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
+
+from sade import main
 
 try:
     from PIL import Image
@@ -62,6 +67,21 @@ class PhotoPrivacyTests(unittest.TestCase):
         self.assertEqual(output.read_bytes(), b"keep me")
         self.assertEqual(set(self.root.iterdir()), {source, output})
 
+    def test_cli_inspects_categories_and_creates_a_clean_copy_in_turkish(self):
+        source = self.root / "photo.png"
+        output = self.root / "public.png"
+        info = PngInfo()
+        info.add_text("Author", "private fixture")
+        Image.new("RGB", (5, 5)).save(source, pnginfo=info)
+        with redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(main(["--lang", "tr", "photo", "inspect", str(source)]), 0)
+        self.assertIn("Yorum veya metin", stdout.getvalue())
+        self.assertNotIn("private fixture", stdout.getvalue())
+        with redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(main(["photo", "clean", str(source), "--lang", "tr", "--output", str(output)]), 0)
+        self.assertIn("Temiz kopya oluşturuldu.", stdout.getvalue())
+        self.assertEqual(inspect_photo(output)[3], [])
+
     def test_animated_png_is_rejected_before_copying(self):
         source = self.root / "animation.png"
         output = self.root / "clean.png"
@@ -71,6 +91,20 @@ class PhotoPrivacyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single-frame"):
             write_clean_copy(source, output)
         self.assertFalse(output.exists())
+
+
+
+@unittest.skipUnless(os.name == "nt", "Sade currently supports Windows")
+class PhotoCliDependencyTests(unittest.TestCase):
+    def test_photo_reports_optional_dependency_without_affecting_help(self):
+        with patch.dict("sys.modules", {"photo_privacy": None}):
+            with redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(main(["photo", "inspect", "irrelevant.jpg"]), 1)
+            self.assertIn("pip install Pillow", stderr.getvalue())
+            with self.assertRaises(SystemExit) as result, redirect_stdout(io.StringIO()) as output:
+                main(["photo", "--help"])
+            self.assertEqual(result.exception.code, 0)
+            self.assertIn("inspect", output.getvalue())
 
 
 if __name__ == "__main__":
