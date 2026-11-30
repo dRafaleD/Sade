@@ -30,14 +30,14 @@ class TerminalHomeTests(unittest.TestCase):
         run_preview = Mock()
         with (
             patch("terminal_home.sys.stdin", Mock(isatty=lambda: True)),
-            patch("builtins.input", side_effect=["--apply", "3", "?", "0"]),
+            patch("builtins.input", side_effect=["--apply", "3", "6", "?", "0"]),
             redirect_stdout(output),
         ):
             self.assertEqual(show_home(lambda message: message, run_preview, no_color=True), 0)
         self.assertEqual([call.args[0] for call in run_preview.call_args_list], [
-            ["browser", "--browser", "firefox", "--summary"], ["--help"],
+            ["browser", "--browser", "firefox", "--summary"], ["audit", "--summary"], ["--help"],
         ])
-        self.assertIn("Choose 1-5", output.getvalue())
+        self.assertIn("Choose 1-6", output.getvalue())
         self.assertNotIn(chr(27), output.getvalue())
 
 
@@ -348,6 +348,9 @@ class CleanupTests(unittest.TestCase):
             "days_30_89": {"count": 1, "bytes": 5},
             "days_90_plus": {"count": 1, "bytes": 6},
         })
+        self.assertEqual(report["age_by_group"]["chrome"]["under_7_days"], {"count": 1, "bytes": 3})
+        self.assertEqual(report["age_by_group"]["temp"]["under_7_days"], {"count": 0, "bytes": 0})
+        self.assertEqual(report["age_by_group"]["temp"]["days_90_plus"], {"count": 1, "bytes": 6})
         self.assertNotIn("files", report)
         self.assertNotIn("inaccessible_paths", report)
         self.assertNotIn("secret-", output.getvalue())

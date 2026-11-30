@@ -38,7 +38,7 @@ TURKISH = {
     "Help": "Yardım",
     "Exit": "Çıkış",
     "Select a preview": "Bir önizleme seçin",
-    "Choose 1-5, ? for help, or 0 to exit.": "1-5 arasında seçim yapın. Yardım için ?, çıkış için 0.",
+    "Choose 1-6, ? for help, or 0 to exit.": "1-6 arasında seçim yapın. Yardım için ?, çıkış için 0.",
     "Only include files at least this large (KiB)": "Yalnızca belirtilen KiB değerine eşit veya daha büyük dosyaları dahil et",
     "List the largest eligible files first": "En büyük uygun dosyaları önce listele",
     "--min-size-kib must be at least 1.": "--min-size-kib en az 1 olmalıdır.",
@@ -180,11 +180,15 @@ def display_path(path: Path, root: Path) -> str:
     return repr(path.relative_to(root).as_posix())
 
 
+def candidate_group(candidate: Candidate, root: Path) -> str:
+    origin = candidate.path.relative_to(root).parts[0].casefold()
+    return GROUP_BY_ROOT[origin]
+
+
 def preview_groups(candidates: list[Candidate], root: Path) -> dict[str, dict[str, int]]:
     groups = {}
     for candidate in candidates:
-        origin = candidate.path.relative_to(root).parts[0].casefold()
-        values = groups.setdefault(GROUP_BY_ROOT[origin], {"count": 0, "bytes": 0})
+        values = groups.setdefault(candidate_group(candidate, root), {"count": 0, "bytes": 0})
         values["count"] += 1
         values["bytes"] += candidate.size
     return groups
@@ -199,18 +203,27 @@ AGE_LABELS = {
 }
 
 
-def analyze_ages(candidates: list[Candidate], *, now: float) -> dict[str, dict[str, int]]:
+def new_age_buckets() -> dict[str, dict[str, int]]:
+    return {key: {"count": 0, "bytes": 0} for key in AGE_LABELS}
+
+
+def analyze_ages(candidates: list[Candidate], root: Path, *, now: float):
     now_ns = int(now * 1_000_000_000)
     day_ns = DAY_SECONDS * 1_000_000_000
     limits = (0, 7 * day_ns, 30 * day_ns, 90 * day_ns)
-    bins = {label: {"count": 0, "bytes": 0} for label in AGE_LABELS}
+    keys = tuple(AGE_LABELS)
+    totals = new_age_buckets()
+    by_group = {}
     for candidate in candidates:
         age_ns = now_ns - candidate.modified_ns
-        index = sum(age_ns >= limit for limit in limits)
-        values = bins[tuple(AGE_LABELS)[index]]
-        values["count"] += 1
-        values["bytes"] += candidate.size
-    return bins
+        key = keys[sum(age_ns >= limit for limit in limits)]
+        group = candidate_group(candidate, root)
+        if group not in by_group:
+            by_group[group] = new_age_buckets()
+        for tally in (totals[key], by_group[group][key]):
+            tally["count"] += 1
+            tally["bytes"] += candidate.size
+    return totals, by_group
 
 
 def print_tally(tr, group, count, size):
@@ -300,7 +313,7 @@ def main(argv=None) -> int:
     if args.largest_first:
         candidates.sort(key=lambda candidate: candidate.size, reverse=True)
     groups = preview_groups(candidates, root)
-    ages = analyze_ages(candidates, now=now) if audit else None
+    ages, ages_by_group = analyze_ages(candidates, root, now=now) if audit else ({}, {})
     if args.json:
         report = preview_report(args.target, root, candidates, failed, groups, summary=args.summary or audit)
         report["filters"] = {
@@ -311,8 +324,9 @@ def main(argv=None) -> int:
             report["filters"]["min_size_kib"] = args.min_size_kib
         if args.largest_first:
             report["sort"] = "size_desc"
-        if ages is not None:
+        if audit:
             report["age_by_last_modified"] = ages
+            report["age_by_group"] = ages_by_group
         print(json.dumps(report, indent=2))
         return int(bool(failed))
     if audit:
@@ -324,9 +338,12 @@ def main(argv=None) -> int:
             print(tr("Skipped inaccessible path: {path}", path=display_path(path, root)), file=sys.stderr)
     elif failed:
         print(tr("{count:,} inaccessible paths.", count=len(failed)), file=sys.stderr)
-    for group, values in groups.items():
+    group_rows = groups.items()
+    if audit:
+        group_rows = sorted(group_rows, key=lambda row: (-row[1]["bytes"], row[0]))
+    for group, values in group_rows:
         print_tally(tr, tr(GROUPS[group]), values["count"], values["bytes"])
-    if ages is not None and candidates:
+    if audit and candidates:
         print()
         print(tr("Modified age"))
         for key, values in ages.items():

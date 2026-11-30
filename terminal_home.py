@@ -30,6 +30,7 @@ ACTIONS = {
     "5": ("All locations with Firefox", (
         "all", "--browser", "chrome", "--browser", "edge", "--browser", "brave", "--browser", "firefox",
     )),
+    "6": ("Local footprint analysis", ("audit",)),
 }
 
 
@@ -86,7 +87,7 @@ def show_home(tr, run_preview, *, no_color: bool) -> int:
             run_preview(["--help"])
             continue
         if choice not in ACTIONS:
-            print(tr("Choose 1-5, ? for help, or 0 to exit."))
+            print(tr("Choose 1-6, ? for help, or 0 to exit."))
             continue
         try:
             run_preview([*ACTIONS[choice][1], "--summary"])
