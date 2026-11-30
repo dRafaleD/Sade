@@ -406,7 +406,7 @@ def main(argv=None) -> int:
         return launch(desktop_scan, language.lang,
                       {key: tr(label) for key, label in GROUPS.items()},
                       {key: tr(label) for key, label in AGE_LABELS.items()},
-                      DEFAULT_BROWSERS, DEFAULT_TEMP_MIN_AGE_DAYS)
+                      DEFAULT_BROWSERS, DEFAULT_TEMP_MIN_AGE_DAYS, translate=tr)
     if args.target is None:
         if any(option != "--no-color" for option in remaining):
             parser.error(tr("Choose a target to use cleanup options."))

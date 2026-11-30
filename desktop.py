@@ -6,7 +6,7 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from audit_baseline import FILTER_MISMATCH, INCOMPLETE_REPORT, INVALID_REPORT, READ_ERROR
 from audit_baseline import compare_baseline, read_baseline
@@ -21,6 +21,11 @@ ACCENT = "#9cf45b"
 DANGER = "#ffad9f"
 
 TURKISH = {
+    "Photo privacy": "Fotoğraf gizliliği",
+    "Select a photo": "Fotoğraf seçin",
+    "JPEG and PNG photos": "JPEG ve PNG fotoğrafları",
+    "Create a separate clean copy?": "Ayrı bir temiz kopya oluşturulsun mu?",
+    "Save clean copy": "Temiz kopyayı kaydet",
     "Local footprint": "Yerel dijital ayak izi",
     "Browser caches": "Tarayıcı önbellekleri",
     "Temporary file age (days)": "Geçici dosya yaşı (gün)",
@@ -59,10 +64,11 @@ TURKISH = {
 
 
 class AuditWindow:
-    def __init__(self, root, scan, language, groups, age_labels, defaults, min_age):
+    def __init__(self, root, scan, language, groups, age_labels, defaults, min_age, *, translate=None):
         self.root = root
         self.scan = scan
         self.translations = TURKISH if language == "tr" else {}
+        self.translate = translate
         self.group_labels = groups
         self.age_labels = age_labels
         self.minimum_age = min_age
@@ -81,6 +87,7 @@ class AuditWindow:
         header.pack(fill="x", pady=(0, 18))
         ttk.Label(header, text="SADE", style="Brand.TLabel").pack(side="left")
         ttk.Label(header, text=self.tr("Local footprint"), style="Muted.TLabel").pack(side="left", padx=14)
+        ttk.Button(header, text=self.tr("Photo privacy"), command=self.photo_privacy).pack(side="right")
 
         filters = ttk.Frame(body, style="Panel.TFrame", padding=12)
         filters.pack(fill="x", pady=(0, 12))
@@ -129,7 +136,10 @@ class AuditWindow:
         self.status.pack(anchor="w", pady=(10, 0))
 
     def tr(self, message, **values):
-        localized = self.translations.get(message, message)
+        localized = self.translations.get(message)
+        if localized is None and self.translate is not None:
+            return self.translate(message, **values)
+        localized = message if localized is None else localized
         return localized.format(**values) if values else localized
 
     def configure_styles(self):
@@ -232,6 +242,52 @@ class AuditWindow:
         self.show_status("{count:,} eligible files · {size:,} bytes · {failed:,} inaccessible locations",
                          count=count, size=self.report["eligible_bytes"], failed=self.report["inaccessible_count"])
 
+    def photo_privacy(self):
+        title = self.tr("Photo privacy")
+        try:
+            from photo_privacy import FORMATS, inspect_photo, write_clean_copy
+        except ImportError:
+            self.show_status("Photo tools require Pillow. Install it with: py -3 -m pip install Pillow", error=True)
+            return
+
+        selected = filedialog.askopenfilename(
+            parent=self.root, title=self.tr("Select a photo"),
+            filetypes=[(self.tr("JPEG and PNG photos"), "*.jpg *.jpeg *.png")],
+        )
+        if not selected:
+            return
+        source = Path(selected)
+        try:
+            image_format, width, height, categories = inspect_photo(source)
+        except ValueError as exc:
+            self.show_status(str(exc), error=True)
+            return
+        details = self.tr("Image: {format}, {width} x {height} pixels",
+                          format=image_format, width=width, height=height)
+        if categories:
+            metadata = self.tr("Detected metadata: {categories}",
+                               categories=", ".join(self.tr(item) for item in categories))
+        else:
+            metadata = self.tr("No supported metadata categories detected.")
+        prompt = "\n\n".join((details, metadata, self.tr("Create a separate clean copy?")))
+        if not messagebox.askyesno(title, prompt, parent=self.root):
+            return
+
+        suffix = ".jpg" if image_format == "JPEG" else ".png"
+        destination = filedialog.asksaveasfilename(
+            parent=self.root, title=self.tr("Save clean copy"), defaultextension=suffix,
+            initialfile=f"{source.stem}-clean{suffix}",
+            filetypes=[(image_format, " ".join(f"*{ext}" for ext in sorted(FORMATS[image_format])))],
+        )
+        if not destination:
+            return
+        try:
+            write_clean_copy(source, Path(destination))
+        except ValueError as exc:
+            self.show_status(str(exc), error=True)
+        else:
+            self.show_status("Clean copy created.")
+
     def compare_report(self):
         if self.report is None:
             return
@@ -275,13 +331,13 @@ class AuditWindow:
             self.show_status("Report saved.")
 
 
-def launch(scan, language, groups, age_labels, defaults, min_age) -> int:
+def launch(scan, language, groups, age_labels, defaults, min_age, *, translate=None) -> int:
     try:
         root = tk.Tk()
     except tk.TclError:
         message = "Could not open the desktop window."
         print(TURKISH[message] if language == "tr" else message, file=sys.stderr)
         return 1
-    AuditWindow(root, scan, language, groups, age_labels, defaults, min_age)
+    AuditWindow(root, scan, language, groups, age_labels, defaults, min_age, translate=translate)
     root.mainloop()
     return 0
